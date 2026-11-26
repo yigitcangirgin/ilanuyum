@@ -1,9 +1,11 @@
-![Dashboard](docs/dashboard.png)
-![API docs](docs/api-docs.png)
-![CI](https://github.com/yigitcangirgin/ilanuyum/actions/workflows/ci.yml/badge.svg)
 # İlanUyum
 
+![CI](https://github.com/yigitcangirgin/ilanuyum/actions/workflows/ci.yml/badge.svg)
+
 A job application tracker: a clean REST API (FastAPI) with a small, dependency-free web UI.
+
+![Dashboard](docs/dashboard.PNG)
+![API docs](docs/api-docs.PNG)
 
 ## Features
 
@@ -75,7 +77,7 @@ app/
   static/            CSS and JS
 alembic/             migrations
 tests/               pytest suite
-docs/                LEARNING_TR.md (Turkish learning guide)
+docs/                screenshots
 ```
 
 ## Tests and lint

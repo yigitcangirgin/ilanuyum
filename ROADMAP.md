@@ -5,7 +5,6 @@
 - [x] 2. SQLAlchemy ile veritabanı (SQLite)
 - [x] 3. Kullanıcılar, argon2 ile parola hash'leme ve JWT ile kimlik doğrulama
 - [x] 4. Docker + PostgreSQL (Dockerfile, docker-compose; Alembic migration'ları)
-- [ ] 4b. PostgreSQL üzerinde elle doğrulama (sahibi yapacak)
 - [x] 5. Testler (pytest, ownership, validation, 401 senaryoları)
 - [x] 6. Basit web arayüzü (Jinja2 + vanilla JS)
 - [x] 7. CI (GitHub Actions: ruff + pytest) ve README
