@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     llm_timeout_seconds: float = 30.0
 
+    # Background jobs: RabbitMQ is the Celery broker, Redis is cache + rate limiting.
+    broker_url: str = "amqp://guest:guest@localhost:5672//"
+    redis_url: str = "redis://localhost:6379/0"
+    match_rate_limit_per_hour: int = 10
+
     @property
     def resolved_llm_model(self) -> str:
         return self.llm_model or DEFAULT_MODELS[self.llm_provider]

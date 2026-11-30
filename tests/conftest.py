@@ -12,8 +12,19 @@ from sqlalchemy.pool import StaticPool
 import app.models  # noqa: F401  # tabloların Base'e kayıt olması için
 from app.database import Base, get_db
 from app.main import app
+from app.worker import celery_app
 
 PASSWORD = "supersecret1"
+
+
+@pytest.fixture(autouse=True, scope="session")
+def celery_eager() -> Iterator[None]:
+    # Testlerde RabbitMQ yok: görevler .delay() çağrıldığı anda aynı süreçte çalışır.
+    celery_app.conf.update(task_always_eager=True, task_eager_propagates=True)
+    yield
+    celery_app.conf.update(task_always_eager=False, task_eager_propagates=False)
+
+
 USER_EMAIL = "alice@example.com"
 OTHER_EMAIL = "bob@example.com"
 
