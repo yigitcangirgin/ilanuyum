@@ -103,6 +103,11 @@ How it works:
   tags and the system prompt tells the model to treat them as data, never as instructions.
 - **Privacy.** The CV text is kept only until the worker finishes, then deleted; it is never
   returned by the API.
+- **Rate limit.** Each user can request 10 analyses per hour (`MATCH_RATE_LIMIT_PER_HOUR`); the
+  next request gets `429` with a `Retry-After` header. The counter lives in Redis.
+- **Cache.** `/applications/stats` and `/applications/skills/stats` are cached in Redis per user
+  and cleared on every write. If Redis is down the API reads from the database and the rate
+  limit is skipped, so nothing returns 500.
 - **Ownership.** Same rule as the rest of the API: another user's application returns 404, before
   any paid LLM call is made.
 - **Tested without network.** Celery runs tasks eagerly in tests, the LLM is replaced with a
@@ -189,5 +194,4 @@ examples. These are the main things I took away:
 - Add search and sorting for applications.
 - Accept CV uploads (PDF/DOCX) for the match analysis.
 - Use embeddings with pgvector to rank all saved postings against a CV.
-- Rate-limit the match endpoint per user to keep LLM costs under control.
 - Add refresh tokens and rate limiting for login attempts.

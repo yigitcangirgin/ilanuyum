@@ -3,6 +3,7 @@
 from celery import Task
 from sqlalchemy.orm import Session
 
+from app.cache import get_redis, invalidate_user
 from app.database import SessionLocal
 from app.llm import LLMError, build_llm_client
 from app.match_status import MatchStatus, transition
@@ -84,3 +85,4 @@ def extract_application_skills(application_id: int) -> None:
             application.experience_years = None
             application.seniority = None
         db.commit()
+        invalidate_user(get_redis(), application.owner_id)

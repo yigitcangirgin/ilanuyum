@@ -3,12 +3,14 @@
 from collections.abc import Callable, Iterator
 from typing import Any
 
+import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+import app.cache as cache
 import app.models  # noqa: F401  # tabloların Base'e kayıt olması için
 import app.tasks as tasks
 from app.database import Base, get_db
@@ -25,6 +27,11 @@ def celery_eager() -> Iterator[None]:
     celery_app.conf.update(task_always_eager=True)
     yield
     celery_app.conf.update(task_always_eager=False)
+
+
+@pytest.fixture(autouse=True)
+def fake_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cache, "_client", fakeredis.FakeRedis(decode_responses=True))
 
 
 @pytest.fixture

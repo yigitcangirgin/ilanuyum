@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from kombu.exceptions import OperationalError
 from sqlalchemy import func, select
 
+from app.cache import cached_json, check_rate_limit, get_redis, invalidate_user
 from app.config import settings
 from app.deps import CurrentUser, DbSession
 from app.llm import llm_is_configured
@@ -24,6 +25,8 @@ from app.schemas import (
 from app.tasks import extract_application_skills, run_match_analysis
 
 router = APIRouter(prefix="/applications", tags=["applications"])
+
+STATS_TTL = 600
 
 
 def _to_columns(data: dict[str, Any]) -> dict[str, Any]:
@@ -72,27 +75,34 @@ def list_applications(
 # /stats, /{application_id} yolundan ÖNCE tanımlanmalı, yoksa "stats" id sanılır.
 @router.get("/stats", response_model=StatsRead)
 def application_stats(db: DbSession, user: CurrentUser) -> StatsRead:
-    rows = db.execute(
-        select(Application.status, func.count())
-        .where(Application.owner_id == user.id)
-        .group_by(Application.status)
-    ).all()
-    by_status = {item.value: 0 for item in ApplicationStatus}
-    for status_value, count in rows:
-        by_status[status_value] = count
-    return StatsRead(total=sum(by_status.values()), by_status=by_status)
+    def compute() -> dict[str, Any]:
+        rows = db.execute(
+            select(Application.status, func.count())
+            .where(Application.owner_id == user.id)
+            .group_by(Application.status)
+        ).all()
+        by_status = {item.value: 0 for item in ApplicationStatus}
+        for status_value, count in rows:
+            by_status[status_value] = count
+        return {"total": sum(by_status.values()), "by_status": by_status}
+
+    return StatsRead(**cached_json(get_redis(), f"stats:{user.id}", STATS_TTL, compute))
 
 
 @router.get("/skills/stats", response_model=list[SkillCount])
 def skill_stats(db: DbSession, user: CurrentUser) -> list[SkillCount]:
-    rows = db.scalars(
-        select(Application.skills).where(
-            Application.owner_id == user.id, Application.skills.is_not(None)
-        )
-    ).all()
-    counts = Counter(skill for skills in rows for skill in skills)
-    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
-    return [SkillCount(skill=skill, count=count) for skill, count in ranked]
+    def compute() -> list[dict[str, Any]]:
+        rows = db.scalars(
+            select(Application.skills).where(
+                Application.owner_id == user.id, Application.skills.is_not(None)
+            )
+        ).all()
+        counts = Counter(skill for skills in rows for skill in skills)
+        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
+        return [{"skill": skill, "count": count} for skill, count in ranked]
+
+    cached = cached_json(get_redis(), f"skills:{user.id}", STATS_TTL, compute)
+    return [SkillCount(**item) for item in cached]
 
 
 @router.post("", response_model=ApplicationRead, status_code=status.HTTP_201_CREATED)
@@ -100,6 +110,7 @@ def create_application(payload: ApplicationCreate, db: DbSession, user: CurrentU
     application = Application(owner_id=user.id, **_to_columns(payload.model_dump()))
     db.add(application)
     db.commit()
+    invalidate_user(get_redis(), user.id)
     if application.job_description:
         _queue_skill_extraction(application.id)
     db.refresh(application)
@@ -119,6 +130,7 @@ def replace_application(
     for field, value in _to_columns(payload.model_dump()).items():
         setattr(application, field, value)
     db.commit()
+    invalidate_user(get_redis(), user.id)
     _queue_skill_extraction(application.id)
     db.refresh(application)
     return application
@@ -133,6 +145,7 @@ def update_application(
     for field, value in changes.items():
         setattr(application, field, value)
     db.commit()
+    invalidate_user(get_redis(), user.id)
     if "job_description" in changes:
         _queue_skill_extraction(application.id)
     db.refresh(application)
@@ -144,6 +157,7 @@ def delete_application(application_id: int, db: DbSession, user: CurrentUser) ->
     application = _get_owned(db, user, application_id)
     db.delete(application)
     db.commit()
+    invalidate_user(get_redis(), user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -153,6 +167,7 @@ def delete_application(application_id: int, db: DbSession, user: CurrentUser) ->
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         422: {"description": "No job description on the application or in the request"},
+        429: {"description": "Hourly match analysis limit reached"},
         503: {"description": "No LLM API key configured, or the job queue is unavailable"},
     },
 )
@@ -171,6 +186,14 @@ def create_match_analysis(
         raise HTTPException(
             status_code=422,
             detail="Add a job_description to the application or send one in the request",
+        )
+    retry_after = check_rate_limit(get_redis(), user.id, settings.match_rate_limit_per_hour)
+    if retry_after is not None:
+        db.rollback()
+        raise HTTPException(
+            status_code=429,
+            detail="Too many match analyses, try again later",
+            headers={"Retry-After": str(retry_after)},
         )
 
     analysis = MatchAnalysis(
