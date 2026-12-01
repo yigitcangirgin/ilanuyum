@@ -48,6 +48,7 @@ _YEARS = re.compile(
     r"(?<!\d)(\d{1,2})\s*\+?\s*(?:(?:-|–|—|to|ila)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?|yıl)", _I
 )
 _MAX_YEARS = 30
+_COMPANY_AGE = re.compile(r"d[ıi]r\b|\s+ago\b|[\s-]+old\b|l[ıi]k\s+geçmiş", _I)
 
 _SENIORITY_WORDS: dict[Seniority, re.Pattern[str]] = {
     "junior": re.compile(
@@ -66,7 +67,9 @@ class Extraction:
 
 
 def _experience_years(text: str) -> int | None:
-    years = [int(m.group(1)) for m in _YEARS.finditer(text)]
+    years = [
+        int(m.group(1)) for m in _YEARS.finditer(text) if not _COMPANY_AGE.match(text, m.end())
+    ]
     years = [y for y in years if y <= _MAX_YEARS]
     return max(years) if years else None
 

@@ -150,3 +150,20 @@ def test_first_seniority_word_wins():
 )
 def test_seniority_from_years_when_no_word(text, level):
     assert extract(text).seniority == level
+
+
+@pytest.mark.parametrize(
+    ("text", "years"),
+    [
+        ("Şirketimiz 20 yıldır sektörde. En az 2 yıl deneyim.", 2),
+        ("Founded 15 years ago, we need 3+ years of Python.", 3),
+        ("A 10 year old company looking for juniors", None),
+        ("30 yıllık geçmişe sahip firmamız", None),
+    ],
+)
+def test_company_age_is_not_experience(text, years):
+    assert extract(text).experience_years == years
+
+
+def test_company_age_does_not_make_a_posting_senior():
+    assert extract("Şirketimiz 20 yıldır sektörde. 1 yıl deneyim yeterli.").seniority == "junior"
