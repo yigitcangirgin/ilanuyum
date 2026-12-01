@@ -147,8 +147,7 @@ See [ROADMAP.md](ROADMAP.md).
 ## What I learned
 
 I built İlanUyum to practice backend development with FastAPI beyond tutorial-level
-examples. I used Claude as a pair-programming assistant while building it, then went through
-the code to understand every layer. These are the main things I took away:
+examples. These are the main things I took away:
 
 - **Layered structure.** I keep the database models (`models.py`) and the API schemas
   (`schemas.py`) separate. The models describe tables; the schemas describe what the API
