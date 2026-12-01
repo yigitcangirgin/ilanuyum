@@ -14,7 +14,8 @@ import httpx
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
-MAX_OUTPUT_TOKENS = 1024
+MAX_OUTPUT_TOKENS = 2048
+TRUNCATED = "the model's answer was cut off by the output token limit"
 
 
 class LLMError(Exception):
@@ -64,6 +65,8 @@ class AnthropicClient(_HttpClientMixin):
             "messages": [{"role": "user", "content": user}],
         }
         data = _post_json(self._http, ANTHROPIC_URL, payload)
+        if data.get("stop_reason") == "max_tokens":
+            raise LLMError(TRUNCATED)
         try:
             return "".join(
                 block["text"] for block in data["content"] if block.get("type") == "text"
@@ -100,7 +103,10 @@ class OpenAIClient(_HttpClientMixin):
         }
         data = _post_json(self._http, OPENAI_URL, payload)
         try:
-            return data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise LLMError(TRUNCATED)
+            return choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("unexpected OpenAI response shape") from exc
 

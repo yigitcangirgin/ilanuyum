@@ -7,7 +7,6 @@ values out of range. Nothing unvalidated is ever stored or returned.
 """
 
 import json
-import re
 
 from pydantic import ValidationError
 
@@ -30,7 +29,7 @@ Answer with ONE JSON object and nothing else, using exactly these keys:
 
 Write the summary and suggestions in the same language as the job posting."""
 
-_JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
+_DECODER = json.JSONDecoder()
 
 
 def build_user_prompt(cv_text: str, job_description: str, position: str, company: str) -> str:
@@ -43,10 +42,16 @@ def build_user_prompt(cv_text: str, job_description: str, position: str, company
 
 def parse_match_result(raw: str) -> MatchResult:
     """Extract the JSON object from the model answer and validate it."""
-    match = _JSON_OBJECT.search(raw)
-    if match is None:
-        raise ValueError("no JSON object in the model answer")
-    return MatchResult.model_validate(json.loads(match.group(0)))
+    # Model JSON'un önüne/arkasına metin ekleyebilir (ör. "Note: {Docker}").
+    # Her "{" konumundan ilk tam nesneyi çözmeyi deneriz; sonrasındaki metin önemsizdir.
+    for start in (i for i, ch in enumerate(raw) if ch == "{"):
+        try:
+            data, _ = _DECODER.raw_decode(raw, start)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            return MatchResult.model_validate(data)
+    raise ValueError("no JSON object in the model answer")
 
 
 def analyse_match(

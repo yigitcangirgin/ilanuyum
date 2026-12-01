@@ -288,3 +288,53 @@ def test_clients_raise_llm_error_on_unexpected_shape(client_cls):
     client = client_cls("k", "m", transport=_transport(200, {"unexpected": True}, []))
     with pytest.raises(LLMError):
         client.complete("sys", "hello")
+
+
+# --- robustness: truncated, chatty or verbose model answers -----------------
+
+
+@pytest.mark.parametrize("client_cls", [AnthropicClient, OpenAIClient])
+def test_clients_ask_for_enough_output_tokens(client_cls):
+    seen: list[httpx.Request] = []
+    body = {
+        "content": [{"type": "text", "text": "{}"}],
+        "choices": [{"message": {"content": "{}"}}],
+    }
+    client_cls("k", "m", transport=_transport(200, body, seen)).complete("sys", "hello")
+    # Türkçe özet + 10+10 beceri + 5 öneri 1024 token'a sığmayabiliyor.
+    assert json.loads(seen[0].content)["max_tokens"] >= 2048
+
+
+def test_anthropic_truncated_answer_raises_clear_error():
+    body = {"content": [{"type": "text", "text": '{"score": 7'}], "stop_reason": "max_tokens"}
+    client = AnthropicClient("k", "m", transport=_transport(200, body, []))
+    with pytest.raises(LLMError, match="cut off"):
+        client.complete("sys", "hello")
+
+
+def test_openai_truncated_answer_raises_clear_error():
+    body = {"choices": [{"message": {"content": '{"score": 7'}, "finish_reason": "length"}]}
+    client = OpenAIClient("k", "m", transport=_transport(200, body, []))
+    with pytest.raises(LLMError, match="cut off"):
+        client.complete("sys", "hello")
+
+
+def test_parse_ignores_braces_after_the_json_object():
+    raw = json.dumps(VALID_ANSWER) + "\nNote: skills like {Docker} were inferred."
+    assert parse_match_result(raw).score == 72
+
+
+def test_parse_skips_braces_before_the_json_object():
+    raw = "Here is {my} analysis:\n" + json.dumps(VALID_ANSWER)
+    assert parse_match_result(raw).score == 72
+
+
+def test_parse_trims_over_long_items_instead_of_failing():
+    answer = {
+        **VALID_ANSWER,
+        "missing_skills": ["x" * 140],
+        "suggestions": [f"suggestion {i}" for i in range(14)],
+    }
+    result = parse_match_result(json.dumps(answer))
+    assert result.missing_skills == ["x" * 99 + "…"]
+    assert len(result.suggestions) == 10

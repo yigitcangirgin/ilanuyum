@@ -3,7 +3,15 @@
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from app.models import ApplicationStatus
 
@@ -99,7 +107,31 @@ class StatsRead(BaseModel):
     by_status: dict[str, int]
 
 
-SkillList = Annotated[list[Annotated[str, StringConstraints(max_length=100)]], Field(max_length=20)]
+def _trimmed(max_items: int, max_chars: int) -> BeforeValidator:
+    """Cut over-long LLM lists/items instead of rejecting the whole analysis."""
+
+    def trim(value: object) -> object:
+        if not isinstance(value, list):
+            return value  # normal doğrulama hatayı versin
+        items = value[:max_items]
+        return [
+            item[: max_chars - 1] + "…" if isinstance(item, str) and len(item) > max_chars else item
+            for item in items
+        ]
+
+    return BeforeValidator(trim)
+
+
+SkillList = Annotated[
+    list[Annotated[str, StringConstraints(max_length=100)]],
+    Field(max_length=20),
+    _trimmed(20, 100),
+]
+SuggestionList = Annotated[
+    list[Annotated[str, StringConstraints(max_length=300)]],
+    Field(max_length=10),
+    _trimmed(10, 300),
+]
 
 
 class MatchRequest(BaseModel):
@@ -125,9 +157,7 @@ class MatchResult(BaseModel):
     summary: str = Field(min_length=1, max_length=1000)
     matched_skills: SkillList = Field(default_factory=list)
     missing_skills: SkillList = Field(default_factory=list)
-    suggestions: Annotated[
-        list[Annotated[str, StringConstraints(max_length=300)]], Field(max_length=10)
-    ] = Field(default_factory=list)
+    suggestions: SuggestionList = Field(default_factory=list)
 
 
 class MatchRead(MatchResult):
