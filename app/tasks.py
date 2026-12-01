@@ -1,6 +1,9 @@
 """Background jobs run by the Celery worker."""
 
+import logging
+
 from celery import Task
+from celery.exceptions import Retry
 from sqlalchemy.orm import Session
 
 from app.cache import get_redis, invalidate_user
@@ -16,6 +19,9 @@ session_factory = SessionLocal
 llm_factory = build_llm_client
 
 ERROR_MAX = 500
+MATCH_TIME_LIMIT = 120
+
+logger = logging.getLogger(__name__)
 
 
 def _fail(db: Session, analysis: MatchAnalysis, message: str) -> None:
@@ -25,8 +31,29 @@ def _fail(db: Session, analysis: MatchAnalysis, message: str) -> None:
     db.commit()
 
 
-@celery_app.task(bind=True, max_retries=2)
+def _fail_by_id(analysis_id: int, message: str) -> None:
+    with session_factory() as db:
+        analysis = db.get(MatchAnalysis, analysis_id)
+        if analysis is None or MatchStatus(analysis.status) in (
+            MatchStatus.DONE,
+            MatchStatus.FAILED,
+        ):
+            return
+        _fail(db, analysis, message)
+
+
+@celery_app.task(bind=True, max_retries=2, soft_time_limit=MATCH_TIME_LIMIT)
 def run_match_analysis(self: Task, analysis_id: int) -> None:
+    try:
+        _run_match_analysis(self, analysis_id)
+    except Retry:
+        raise
+    except Exception as exc:
+        logger.exception("match analysis %s failed", analysis_id)
+        _fail_by_id(analysis_id, f"Unexpected error: {type(exc).__name__}")
+
+
+def _run_match_analysis(self: Task, analysis_id: int) -> None:
     with session_factory() as db:
         analysis = db.get(MatchAnalysis, analysis_id)
         if analysis is None:

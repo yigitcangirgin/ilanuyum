@@ -16,3 +16,7 @@ def test_celery_uses_configured_broker() -> None:
 def test_celery_acks_late_for_reliability() -> None:
     assert celery_app.conf.task_acks_late is True
     assert celery_app.conf.worker_prefetch_multiplier == 1
+
+
+def test_task_is_requeued_if_the_worker_dies() -> None:
+    assert celery_app.conf.task_reject_on_worker_lost is True

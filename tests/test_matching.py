@@ -403,3 +403,10 @@ def test_job_description_in_match_request_updates_skills(
 
     saved = client.get(f"/applications/{application['id']}", headers=auth_headers).json()
     assert saved["skills"] == ["FastAPI", "Kubernetes", "PostgreSQL"]
+
+
+@pytest.mark.parametrize("client_cls", [AnthropicClient, OpenAIClient])
+def test_clients_raise_llm_error_on_non_object_json(client_cls):
+    client = client_cls("k", "m", transport=_transport(200, ["not", "an", "object"], []))
+    with pytest.raises(LLMError):
+        client.complete("sys", "hello")

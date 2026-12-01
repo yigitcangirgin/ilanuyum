@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from fakes import CV, JOB, VALID_ANSWER, FakeLLM
+from kombu.exceptions import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.tasks as tasks
@@ -185,3 +186,48 @@ def test_extract_skills_clears_fields_without_description(db, make_application):
 
 def test_extract_skills_ignores_missing_application(db):
     assert tasks.extract_application_skills.delay(9999).successful()
+
+
+# ---------- unexpected failures ----------
+
+
+class ExplodingLLM:
+    model = "fake-model"
+
+    def complete(self, system: str, user: str) -> str:
+        raise RuntimeError("boom")
+
+    def close(self) -> None:
+        pass
+
+
+def test_unexpected_error_marks_failed_and_clears_cv(db, monkeypatch, make_analysis):
+    monkeypatch.setattr(tasks, "llm_factory", ExplodingLLM)
+    analysis_id = make_analysis()
+
+    tasks.run_match_analysis.delay(analysis_id)
+
+    analysis = _reload(db, analysis_id)
+    assert analysis.status == "failed"
+    assert analysis.cv_text is None
+    assert analysis.error
+
+
+def test_failed_retry_publish_marks_failed(db, use_llm, make_analysis, monkeypatch):
+    use_llm(LLMError("HTTP 529"))
+
+    def broker_down(*args, **kwargs):
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(tasks.run_match_analysis, "retry", broker_down)
+    analysis_id = make_analysis()
+
+    tasks.run_match_analysis.delay(analysis_id)
+
+    analysis = _reload(db, analysis_id)
+    assert analysis.status == "failed"
+    assert analysis.cv_text is None
+
+
+def test_match_task_has_a_time_limit():
+    assert tasks.run_match_analysis.soft_time_limit == 120

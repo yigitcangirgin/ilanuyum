@@ -116,9 +116,12 @@ def _post_json(http: httpx.Client, url: str, payload: dict) -> dict:
     if response.status_code != 200:
         raise LLMError(f"LLM provider returned HTTP {response.status_code}")
     try:
-        return response.json()
+        data = response.json()
     except ValueError as exc:
         raise LLMError("LLM provider returned invalid JSON") from exc
+    if not isinstance(data, dict):
+        raise LLMError("unexpected LLM provider response shape")
+    return data
 
 
 def _api_key() -> str | None:
