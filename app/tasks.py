@@ -1,0 +1,66 @@
+"""Background jobs run by the Celery worker."""
+
+from celery import Task
+from sqlalchemy.orm import Session
+
+from app.database import SessionLocal
+from app.llm import LLMError, build_llm_client
+from app.match_status import MatchStatus, transition
+from app.matching import analyse_match
+from app.models import MatchAnalysis
+from app.worker import celery_app
+
+session_factory = SessionLocal
+llm_factory = build_llm_client
+
+ERROR_MAX = 500
+
+
+def _fail(db: Session, analysis: MatchAnalysis, message: str) -> None:
+    analysis.status = transition(MatchStatus(analysis.status), MatchStatus.FAILED).value
+    analysis.error = message[:ERROR_MAX]
+    analysis.cv_text = None
+    db.commit()
+
+
+@celery_app.task(bind=True, max_retries=2)
+def run_match_analysis(self: Task, analysis_id: int) -> None:
+    with session_factory() as db:
+        analysis = db.get(MatchAnalysis, analysis_id)
+        if analysis is None:
+            return
+        status = MatchStatus(analysis.status)
+        if status in (MatchStatus.DONE, MatchStatus.FAILED):
+            return
+        if status is MatchStatus.PENDING:
+            analysis.status = transition(status, MatchStatus.RUNNING).value
+            db.commit()
+
+        llm = llm_factory()
+        if llm is None:
+            _fail(db, analysis, "LLM is not configured")
+            return
+
+        application = analysis.application
+        try:
+            result = analyse_match(
+                llm,
+                analysis.cv_text or "",
+                application.job_description or "",
+                application.position,
+                application.company,
+            )
+        except LLMError as exc:
+            if self.request.retries < self.max_retries:
+                raise self.retry(exc=exc, countdown=2**self.request.retries) from exc
+            _fail(db, analysis, str(exc))
+            return
+        finally:
+            llm.close()
+
+        for field, value in result.model_dump().items():
+            setattr(analysis, field, value)
+        analysis.model = llm.model
+        analysis.status = transition(MatchStatus.RUNNING, MatchStatus.DONE).value
+        analysis.cv_text = None
+        db.commit()

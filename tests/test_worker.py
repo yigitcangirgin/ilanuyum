@@ -6,7 +6,7 @@ from app.worker import celery_app
 
 def test_celery_runs_eagerly_in_tests() -> None:
     assert celery_app.conf.task_always_eager is True
-    assert celery_app.conf.task_eager_propagates is True
+    assert celery_app.conf.task_eager_propagates is False
 
 
 def test_celery_uses_configured_broker() -> None:

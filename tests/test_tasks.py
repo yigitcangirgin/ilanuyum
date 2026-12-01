@@ -1,0 +1,134 @@
+"""Celery tasks, run eagerly against the in-memory database."""
+
+import json
+from collections.abc import Callable, Iterator
+
+import pytest
+from fakes import CV, JOB, VALID_ANSWER, FakeLLM
+from sqlalchemy.orm import Session, sessionmaker
+
+import app.tasks as tasks
+from app.llm import LLMError
+from app.models import Application, MatchAnalysis, User
+
+ANSWER = json.dumps(VALID_ANSWER)
+
+
+@pytest.fixture
+def db(session_maker: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+    monkeypatch.setattr(tasks, "session_factory", session_maker)
+    with session_maker() as session:
+        yield session
+
+
+@pytest.fixture
+def use_llm(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeLLM]:
+    def _install(*answers: str | LLMError) -> FakeLLM:
+        fake = FakeLLM(*answers)
+        monkeypatch.setattr(tasks, "llm_factory", lambda: fake)
+        return fake
+
+    return _install
+
+
+@pytest.fixture
+def make_analysis(db: Session) -> Callable[..., int]:
+    def _make(status: str = "pending") -> int:
+        user = User(email=f"u{db.query(User).count()}@example.com", hashed_password="x")
+        application = Application(
+            owner=user, company="Acme", position="Backend Developer", job_description=JOB
+        )
+        analysis = MatchAnalysis(
+            application=application, status=status, cv_text=CV, model="fake-model"
+        )
+        db.add(analysis)
+        db.commit()
+        return analysis.id
+
+    return _make
+
+
+def _reload(db: Session, analysis_id: int) -> MatchAnalysis:
+    db.expire_all()
+    analysis = db.get(MatchAnalysis, analysis_id)
+    assert analysis is not None
+    return analysis
+
+
+def test_success_marks_done_and_clears_cv(db, use_llm, make_analysis):
+    fake = use_llm(ANSWER)
+    analysis_id = make_analysis()
+
+    assert tasks.run_match_analysis.delay(analysis_id).successful()
+
+    analysis = _reload(db, analysis_id)
+    assert analysis.status == "done"
+    assert analysis.score == 72
+    assert analysis.missing_skills == ["Kubernetes"]
+    assert analysis.cv_text is None
+    assert analysis.error is None
+    assert "Kubernetes" in fake.calls[0][1]
+    assert fake.closed
+
+
+def test_transient_error_retries_then_succeeds(db, use_llm, make_analysis):
+    fake = use_llm(LLMError("HTTP 529"), ANSWER)
+    analysis_id = make_analysis()
+
+    assert tasks.run_match_analysis.delay(analysis_id).successful()
+
+    analysis = _reload(db, analysis_id)
+    assert analysis.status == "done"
+    assert len(fake.calls) == 2
+
+
+def test_fails_after_three_attempts(db, use_llm, make_analysis):
+    fake = use_llm(LLMError("HTTP 500"), LLMError("HTTP 500"), LLMError("HTTP 500"))
+    analysis_id = make_analysis()
+
+    assert tasks.run_match_analysis.delay(analysis_id).successful()
+
+    analysis = _reload(db, analysis_id)
+    assert analysis.status == "failed"
+    assert analysis.error == "HTTP 500"
+    assert analysis.cv_text is None
+    assert analysis.score is None
+    assert len(fake.calls) == 3
+
+
+def test_done_analysis_is_not_rerun(db, use_llm, make_analysis):
+    fake = use_llm(ANSWER)
+    analysis_id = make_analysis(status="done")
+
+    assert tasks.run_match_analysis.delay(analysis_id).successful()
+
+    assert fake.calls == []
+    assert _reload(db, analysis_id).status == "done"
+
+
+def test_failed_analysis_is_not_rerun(db, use_llm, make_analysis):
+    fake = use_llm(ANSWER)
+    analysis_id = make_analysis(status="failed")
+
+    assert tasks.run_match_analysis.delay(analysis_id).successful()
+
+    assert fake.calls == []
+
+
+def test_missing_analysis_is_ignored(db, use_llm):
+    fake = use_llm(ANSWER)
+
+    assert tasks.run_match_analysis.delay(9999).successful()
+
+    assert fake.calls == []
+
+
+def test_unconfigured_llm_fails_without_retry(db, monkeypatch, make_analysis):
+    monkeypatch.setattr(tasks, "llm_factory", lambda: None)
+    analysis_id = make_analysis()
+
+    assert tasks.run_match_analysis.delay(analysis_id).successful()
+
+    analysis = _reload(db, analysis_id)
+    assert analysis.status == "failed"
+    assert analysis.cv_text is None

@@ -21,9 +21,9 @@ OTHER_EMAIL = "bob@example.com"
 
 @pytest.fixture(autouse=True, scope="session")
 def celery_eager() -> Iterator[None]:
-    celery_app.conf.update(task_always_eager=True, task_eager_propagates=True)
+    celery_app.conf.update(task_always_eager=True)
     yield
-    celery_app.conf.update(task_always_eager=False, task_eager_propagates=False)
+    celery_app.conf.update(task_always_eager=False)
 
 
 @pytest.fixture
