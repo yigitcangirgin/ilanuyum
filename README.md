@@ -13,14 +13,18 @@ A job application tracker: a clean REST API (FastAPI) with a small, dependency-f
 - Full CRUD for job applications, with `PUT` (replace) and `PATCH` (partial update)
 - Filter by status, paginate with `skip` / `limit`
 - Per-status statistics endpoint
+- CV vs. job posting match analysis with an LLM, run by a Celery worker
+- Skills, experience and seniority extracted from job descriptions, with a "most requested skills" view
+- Redis cache for statistics and a per-user hourly limit on match analyses
 - Strict per-user isolation: you can never see or touch another user's data
 - Vanilla JS dashboard (no frameworks, no CDNs), light and dark mode, responsive
-- Alembic migrations, Docker Compose with PostgreSQL (pgvector image), GitHub Actions CI
+- Alembic migrations, Docker Compose (API, worker, PostgreSQL, RabbitMQ, Redis), GitHub Actions CI with a Compose smoke test
 
 ## Tech stack
 
 Python 3.12+, FastAPI, SQLAlchemy 2.0 (sync), Pydantic v2, PyJWT, pwdlib (argon2), Jinja2,
-Alembic, SQLite (default) / PostgreSQL, pytest + httpx, ruff, uv.
+Alembic, Celery, RabbitMQ, Redis, SQLite (default) / PostgreSQL, pytest + httpx, fakeredis,
+ruff, uv.
 
 ## Quick start
 
@@ -43,7 +47,32 @@ Change `SECRET_KEY` outside development.
 docker compose up --build
 ```
 
-This starts PostgreSQL, applies the migrations, and serves the app on port 8000.
+This starts PostgreSQL, RabbitMQ, Redis, the API (which applies the migrations) and the
+Celery worker, and serves the app on port 8000. Set `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`
+with `LLM_PROVIDER=openai`) to enable match analysis; everything else works without it.
+
+`scripts/smoke.sh` brings the stack up, adds a job posting and checks that the worker
+extracted its skills. CI runs it after the unit tests.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Dashboard] -->|REST| API[FastAPI]
+    API -->|SQL| DB[(PostgreSQL)]
+    API -->|cache, rate limit| R[(Redis)]
+    API -->|publish task| MQ[[RabbitMQ]]
+    MQ --> W[Celery worker]
+    W -->|SQL| DB
+    W -->|invalidate cache| R
+    W -->|HTTPS| LLM[LLM provider]
+```
+
+**Why a queue?** An LLM call takes seconds and depends on an outside service that can be
+slow or down. Keeping it out of the request means the API answers right away (`202`),
+provider errors are retried with backoff without the user waiting, and a worker crash puts
+the message back on the queue (`acks_late`). Skill extraction also goes through the queue,
+but it is cheap, so if RabbitMQ is down it simply runs inside the request.
 
 ## API
 
@@ -129,11 +158,14 @@ app/
   match_status.py    analysis status transitions
   worker.py          Celery app
   tasks.py           background jobs
+  skills.py          rule-based skill, experience and seniority extraction
+  cache.py           Redis cache and rate limit
   routers/           health, auth, applications, pages
   templates/         Jinja2 pages
   static/            CSS and JS
 alembic/             migrations
 tests/               pytest suite
+scripts/smoke.sh     Docker Compose smoke test
 docs/                screenshots
 ```
 

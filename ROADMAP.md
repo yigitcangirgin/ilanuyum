@@ -13,6 +13,9 @@
 ## v1
 
 - [ ] CV yükleme (PDF/DOCX)
-- [ ] Celery + Redis ile arka plan işleri
+- [x] Celery + RabbitMQ ile arka plan işleri (analiz kuyruğu, yeniden deneme, 202 akışı)
 - [x] LLM ile CV ↔ ilan uyum analizi (skor, eşleşen/eksik beceriler, öneriler)
+- [x] İlandan kural tabanlı beceri, deneyim ve seviye çıkarma, en çok istenen beceriler
+- [x] Redis ile istatistik önbelleği ve kullanıcı başına saatlik analiz sınırı
+- [x] CI'da Docker Compose duman testi
 - [ ] Embedding + pgvector ile ilan-CV eşleştirme (uyum skoru)
