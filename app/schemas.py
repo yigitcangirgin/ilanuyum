@@ -13,6 +13,7 @@ from pydantic import (
     field_validator,
 )
 
+from app.match_status import MatchStatus
 from app.models import ApplicationStatus
 
 JOB_DESCRIPTION_MAX = 20_000
@@ -98,6 +99,9 @@ class ApplicationRead(ApplicationBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    skills: list[str] | None = None
+    experience_years: int | None = None
+    seniority: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -155,10 +159,17 @@ class MatchResult(BaseModel):
     suggestions: SuggestionList = Field(default_factory=list)
 
 
-class MatchRead(MatchResult):
+class MatchRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     application_id: int
+    status: MatchStatus
+    score: int | None = None
+    summary: str | None = None
+    matched_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+    error: str | None = None
     model: str
     created_at: datetime

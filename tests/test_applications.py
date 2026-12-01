@@ -417,3 +417,10 @@ def test_status_filter_only_returns_own_rows(
     make_application(other_auth_headers, status="offer")
     response = client.get("/applications", params={"status": "offer"}, headers=auth_headers)
     assert [a["id"] for a in response.json()] == [mine["id"]]
+
+
+def test_new_application_has_no_extracted_skills_yet(client, auth_headers, make_application):
+    application = make_application(auth_headers)
+    assert application["skills"] is None
+    assert application["experience_years"] is None
+    assert application["seniority"] is None

@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from app.deps import CurrentUser, DbSession, Llm
 from app.llm import LLMError
+from app.match_status import MatchStatus
 from app.matching import analyse_match
 from app.models import Application, ApplicationStatus, MatchAnalysis
 from app.schemas import (
@@ -148,7 +149,12 @@ def create_match_analysis(
         db.rollback()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    analysis = MatchAnalysis(application_id=application.id, model=llm.model, **result.model_dump())
+    analysis = MatchAnalysis(
+        application_id=application.id,
+        model=llm.model,
+        status=MatchStatus.DONE.value,
+        **result.model_dump(),
+    )
     db.add(analysis)
     db.commit()
     db.refresh(analysis)

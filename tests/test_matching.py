@@ -67,6 +67,9 @@ def test_match_creates_and_returns_analysis(client, auth_headers, make_applicati
     assert body["missing_skills"] == ["Kubernetes"]
     assert body["model"] == "fake-model"
     assert body["application_id"] == application["id"]
+    assert body["status"] == "done"
+    assert body["error"] is None
+    assert "cv_text" not in body
     system, user = fake.calls[0]
     assert system == SYSTEM_PROMPT
     assert "<cv>" in user and "<job_posting>" in user and "Kubernetes" in user
