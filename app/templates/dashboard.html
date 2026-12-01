@@ -17,6 +17,12 @@
   <div class="stat stat-rejected"><span class="stat-label">Rejected</span><span class="stat-value" id="stat-rejected">0</span></div>
 </section>
 
+<section class="card" aria-labelledby="skills-title">
+  <h2 id="skills-title">Most requested skills</h2>
+  <ul id="skill-stats" class="tags"></ul>
+  <p id="skills-empty" class="empty" hidden>Add job descriptions to see which skills come up most.</p>
+</section>
+
 <section class="card" aria-labelledby="add-title">
   <h2 id="add-title">Add application</h2>
   <form id="add-form" class="add-grid" novalidate>
@@ -46,6 +52,10 @@
       <input id="f-date" name="applied_at" type="date" required>
     </div>
     <div class="field field-wide">
+      <label for="f-description">Job description</label>
+      <textarea id="f-description" name="job_description" rows="4" maxlength="20000" placeholder="Paste the job posting to extract skills and run a match analysis"></textarea>
+    </div>
+    <div class="field field-wide">
       <label for="f-notes">Notes</label>
       <textarea id="f-notes" name="notes" rows="2" maxlength="5000"></textarea>
     </div>
@@ -72,11 +82,39 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Company</th><th>Position</th><th>Applied</th><th>Status</th><th>Notes</th><th><span class="sr-only">Actions</span></th></tr>
+        <tr><th>Company</th><th>Position</th><th>Applied</th><th>Status</th><th>Skills</th><th>Notes</th><th><span class="sr-only">Actions</span></th></tr>
       </thead>
       <tbody id="app-rows"></tbody>
     </table>
   </div>
   <p id="empty-msg" class="empty" hidden>No applications yet. Add your first one above.</p>
+</section>
+
+<section class="card" aria-labelledby="match-title">
+  <h2 id="match-title">Match analysis</h2>
+  <form id="match-form" novalidate>
+    <div class="field">
+      <label for="m-application">Application</label>
+      <select id="m-application" name="application" required></select>
+    </div>
+    <div class="field">
+      <label for="m-cv">Your CV (plain text)</label>
+      <textarea id="m-cv" name="cv_text" rows="6" maxlength="20000" required></textarea>
+      <span class="hint">The CV is only kept until the analysis finishes.</span>
+    </div>
+    <p class="form-error" id="match-error" role="alert" hidden></p>
+    <button class="btn btn-primary" type="submit">Analyze</button>
+  </form>
+  <p id="match-status" class="match-status" role="status" aria-live="polite" hidden></p>
+  <div id="match-result" class="match-result" hidden>
+    <p class="score"><span id="match-score"></span><span class="score-max">/100</span></p>
+    <p id="match-summary"></p>
+    <h3>Matched</h3>
+    <ul id="match-matched" class="tags"></ul>
+    <h3>Missing</h3>
+    <ul id="match-missing" class="tags"></ul>
+    <h3>Suggestions</h3>
+    <ul id="match-suggestions"></ul>
+  </div>
 </section>
 {% endblock %}

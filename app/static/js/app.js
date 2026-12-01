@@ -3,6 +3,14 @@
 
 const TOKEN_KEY = "ilanuyum_token";
 const STATUSES = ["applied", "interview", "offer", "rejected"];
+const MATCH_LABELS = {
+  pending: "Queued…",
+  running: "Analyzing…",
+  done: "Done",
+  failed: "Analysis failed",
+};
+const POLL_MS = 2000;
+const POLL_LIMIT = 30;
 
 const $ = (id) => document.getElementById(id);
 const getToken = () => {
@@ -102,6 +110,24 @@ function el(tag, className, text) {
   return node;
 }
 
+function tagList(items, className = "") {
+  const ul = el("ul", "tags");
+  for (const item of items) ul.appendChild(el("li", `tag ${className}`.trim(), item));
+  return ul;
+}
+
+function skillsCell(app) {
+  const td = el("td", "skills");
+  if (app.skills && app.skills.length) {
+    td.appendChild(tagList(app.skills));
+  } else if (app.job_description) {
+    td.appendChild(el("span", "muted", app.skills ? "None found" : "Extracting…"));
+  } else {
+    td.appendChild(el("span", "muted", "—"));
+  }
+  return td;
+}
+
 function statusSelect(app) {
   const select = el("select", `status-select status-${app.status}`);
   select.setAttribute("aria-label", `Status for ${app.company}`);
@@ -141,6 +167,7 @@ function renderRow(app) {
   const statusCell = el("td");
   statusCell.appendChild(statusSelect(app));
   tr.appendChild(statusCell);
+  tr.appendChild(skillsCell(app));
   tr.appendChild(el("td", "notes", app.notes || ""));
 
   const actions = el("td");
@@ -167,6 +194,32 @@ async function loadStats() {
   for (const s of STATUSES) $(`stat-${s}`).textContent = stats.by_status[s] ?? 0;
 }
 
+async function loadSkillStats() {
+  const skills = await request("/applications/skills/stats");
+  const list = $("skill-stats");
+  list.replaceChildren(
+    ...skills.map(({ skill, count }) => {
+      const li = el("li", "tag", skill);
+      li.appendChild(el("span", "tag-count", count));
+      return li;
+    }),
+  );
+  $("skills-empty").hidden = skills.length > 0;
+}
+
+function fillMatchOptions(items) {
+  const select = $("m-application");
+  const selected = select.value;
+  select.replaceChildren(
+    ...items.map((app) => {
+      const opt = el("option", "", `${app.company} – ${app.position}`);
+      opt.value = app.id;
+      opt.selected = String(app.id) === selected;
+      return opt;
+    }),
+  );
+}
+
 async function loadList() {
   const filter = $("status-filter").value;
   const query = filter ? `?status=${encodeURIComponent(filter)}` : "";
@@ -174,12 +227,13 @@ async function loadList() {
   const body = $("app-rows");
   body.replaceChildren(...items.map(renderRow));
   $("empty-msg").hidden = items.length > 0;
+  fillMatchOptions(items);
 }
 
 async function refresh() {
   try {
     showError($("list-error"), "");
-    await Promise.all([loadStats(), loadList()]);
+    await Promise.all([loadStats(), loadList(), loadSkillStats()]);
   } catch (ex) {
     showError($("list-error"), ex.message);
   }
@@ -203,14 +257,78 @@ async function onAdd(e) {
     status: fd.get("status"),
     applied_at: fd.get("applied_at") || todayIso(),
     notes: fd.get("notes") || null,
+    job_description: fd.get("job_description") || null,
   };
   try {
     await request("/applications", jsonOptions("POST", payload));
     e.target.reset();
     $("f-date").value = todayIso();
     await refresh();
+    if (payload.job_description) setTimeout(refresh, POLL_MS);
   } catch (ex) {
     showError(err, ex.message);
+  }
+}
+
+function showMatchStatus(status, detail) {
+  const box = $("match-status");
+  box.textContent = detail ? `${MATCH_LABELS[status]}: ${detail}` : MATCH_LABELS[status];
+  box.className = `match-status ${status}`;
+  box.hidden = false;
+}
+
+function renderMatch(match) {
+  $("match-score").textContent = match.score;
+  $("match-summary").textContent = match.summary;
+  $("match-matched").replaceChildren(...tagList(match.matched_skills, "tag-matched").children);
+  $("match-missing").replaceChildren(...tagList(match.missing_skills, "tag-missing").children);
+  $("match-suggestions").replaceChildren(...match.suggestions.map((s) => el("li", "", s)));
+  $("match-result").hidden = false;
+}
+
+async function pollMatch(applicationId, matchId) {
+  for (let i = 0; i < POLL_LIMIT; i += 1) {
+    const match = await request(`/applications/${applicationId}/matches/${matchId}`);
+    if (match.status === "done") {
+      showMatchStatus("done");
+      renderMatch(match);
+      return;
+    }
+    if (match.status === "failed") {
+      showMatchStatus("failed", match.error);
+      return;
+    }
+    showMatchStatus(match.status);
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+  showMatchStatus("pending", "still in the queue, check back later");
+}
+
+async function onMatch(e) {
+  e.preventDefault();
+  const err = $("match-error");
+  showError(err, "");
+  $("match-result").hidden = true;
+  const applicationId = $("m-application").value;
+  if (!applicationId) {
+    showError(err, "Add an application first.");
+    return;
+  }
+  const button = e.target.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    const match = await request(
+      `/applications/${applicationId}/match`,
+      jsonOptions("POST", { cv_text: $("m-cv").value }),
+    );
+    showMatchStatus(match.status);
+    await pollMatch(applicationId, match.id);
+    await refresh();
+  } catch (ex) {
+    $("match-status").hidden = true;
+    showError(err, ex.message);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -222,6 +340,7 @@ async function initDashboard() {
     window.location.href = "/";
   });
   $("add-form").addEventListener("submit", onAdd);
+  $("match-form").addEventListener("submit", onMatch);
   $("status-filter").addEventListener("change", refresh);
   try {
     const me = await request("/auth/me");
