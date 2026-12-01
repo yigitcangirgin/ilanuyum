@@ -130,10 +130,6 @@ def delete_application(application_id: int, db: DbSession, user: CurrentUser) ->
 def create_match_analysis(
     application_id: int, payload: MatchRequest, db: DbSession, user: CurrentUser, llm: Llm
 ) -> MatchAnalysis:
-    """Compare a CV with the application's job posting using an LLM and store the result.
-
-    The CV text is used only for this request and is not stored.
-    """
     application = _get_owned(db, user, application_id)
     if payload.job_description is not None:
         application.job_description = payload.job_description

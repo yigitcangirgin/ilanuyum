@@ -1,11 +1,4 @@
-"""Minimal LLM clients (Anthropic and OpenAI) over plain HTTP.
-
-No vendor SDK is used: both providers are called with httpx, which keeps the
-dependency list short and makes the clients easy to test with
-``httpx.MockTransport``. Every client exposes the same method,
-``complete(system, user) -> str``, so the rest of the app does not care which
-provider is configured.
-"""
+"""Anthropic and OpenAI clients over plain httpx."""
 
 from typing import Protocol
 
@@ -117,7 +110,6 @@ def _post_json(http: httpx.Client, url: str, payload: dict) -> dict:
     except httpx.HTTPError as exc:
         raise LLMError(f"could not reach the LLM provider: {exc.__class__.__name__}") from exc
     if response.status_code != 200:
-        # The body may echo the request; only the status code is surfaced.
         raise LLMError(f"LLM provider returned HTTP {response.status_code}")
     try:
         return response.json()

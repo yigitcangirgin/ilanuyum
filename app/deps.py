@@ -41,7 +41,6 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def get_llm_client() -> Iterator[LLMClient]:
-    """Yield the configured LLM client (closed after the request), or answer 503."""
     model = settings.resolved_llm_model
     timeout = settings.llm_timeout_seconds
     client: AnthropicClient | OpenAIClient

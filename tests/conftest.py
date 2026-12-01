@@ -19,7 +19,6 @@ PASSWORD = "supersecret1"
 
 @pytest.fixture(autouse=True, scope="session")
 def celery_eager() -> Iterator[None]:
-    # Testlerde RabbitMQ yok: görevler .delay() çağrıldığı anda aynı süreçte çalışır.
     celery_app.conf.update(task_always_eager=True, task_eager_propagates=True)
     yield
     celery_app.conf.update(task_always_eager=False, task_eager_propagates=False)

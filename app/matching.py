@@ -1,10 +1,4 @@
-"""CV <-> job posting match analysis.
-
-The LLM receives both texts as *data* inside XML-like tags and must answer
-with a single JSON object. The answer is validated with Pydantic
-(:class:`MatchResult`); one retry is made if the model returns invalid JSON or
-values out of range. Nothing unvalidated is ever stored or returned.
-"""
+"""CV and job posting match analysis."""
 
 import json
 
@@ -42,8 +36,6 @@ def build_user_prompt(cv_text: str, job_description: str, position: str, company
 
 def parse_match_result(raw: str) -> MatchResult:
     """Extract the JSON object from the model answer and validate it."""
-    # Model JSON'un önüne/arkasına metin ekleyebilir (ör. "Note: {Docker}").
-    # Her "{" konumundan ilk tam nesneyi çözmeyi deneriz; sonrasındaki metin önemsizdir.
     for start in (i for i, ch in enumerate(raw) if ch == "{"):
         try:
             data, _ = _DECODER.raw_decode(raw, start)
@@ -59,10 +51,10 @@ def analyse_match(
 ) -> MatchResult:
     user_prompt = build_user_prompt(cv_text, job_description, position, company)
     last_error: Exception | None = None
-    for _ in range(2):  # first try + one retry
+    for _ in range(2):
         raw = llm.complete(SYSTEM_PROMPT, user_prompt)
         try:
             return parse_match_result(raw)
-        except (ValueError, ValidationError) as exc:  # json.JSONDecodeError is a ValueError
+        except (ValueError, ValidationError) as exc:
             last_error = exc
     raise LLMError("the model did not return a valid analysis") from last_error

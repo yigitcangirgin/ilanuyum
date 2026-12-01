@@ -26,8 +26,6 @@ VALID_ANSWER = {
 
 
 class FakeLLM:
-    """Returns queued answers and records every prompt it receives."""
-
     def __init__(self, *answers: str) -> None:
         self.model = "fake-model"
         self.answers = list(answers)
@@ -42,8 +40,6 @@ class FakeLLM:
 
 @pytest.fixture
 def use_llm(client: TestClient) -> Iterator[Callable[..., FakeLLM]]:
-    """Install a FakeLLM as the app's LLM client for one test."""
-
     def _install(*answers: str) -> FakeLLM:
         fake = FakeLLM(*answers)
         app.dependency_overrides[get_llm_client] = lambda: fake
@@ -59,9 +55,6 @@ def _match(client: TestClient, headers: dict[str, str], app_id: int, **body: Any
     )
 
 
-# --- endpoint ---------------------------------------------------------------
-
-
 def test_match_creates_and_returns_analysis(client, auth_headers, make_application, use_llm):
     fake = use_llm(json.dumps(VALID_ANSWER))
     application = make_application(auth_headers, job_description=JOB)
@@ -74,7 +67,6 @@ def test_match_creates_and_returns_analysis(client, auth_headers, make_applicati
     assert body["missing_skills"] == ["Kubernetes"]
     assert body["model"] == "fake-model"
     assert body["application_id"] == application["id"]
-    # Both texts reach the model inside their tags.
     system, user = fake.calls[0]
     assert system == SYSTEM_PROMPT
     assert "<cv>" in user and "<job_posting>" in user and "Kubernetes" in user
@@ -98,7 +90,7 @@ def test_missing_job_description_returns_422(client, auth_headers, make_applicat
     response = _match(client, auth_headers, application["id"])
 
     assert response.status_code == 422
-    assert fake.calls == []  # no paid LLM call was made
+    assert fake.calls == []
 
 
 def test_short_cv_is_rejected(client, auth_headers, make_application, use_llm):
@@ -158,13 +150,12 @@ def test_two_invalid_answers_return_502_and_store_nothing(
     assert response.status_code == 502
     history = client.get(f"/applications/{application['id']}/matches", headers=auth_headers)
     assert history.json() == []
-    # The job description sent with the failed request was rolled back too.
     saved = client.get(f"/applications/{application['id']}", headers=auth_headers).json()
     assert saved["job_description"] is None
 
 
 def test_provider_error_returns_502(client, auth_headers, make_application, use_llm):
-    use_llm()  # FakeLLM with no answers raises LLMError
+    use_llm()
     application = make_application(auth_headers, job_description=JOB)
 
     assert _match(client, auth_headers, application["id"]).status_code == 502
@@ -206,9 +197,6 @@ def test_without_api_key_returns_503(client, auth_headers, make_application, mon
     assert _match(client, auth_headers, application["id"]).status_code == 503
 
 
-# --- parsing ----------------------------------------------------------------
-
-
 def test_parse_accepts_json_wrapped_in_text_or_code_fence():
     raw = "```json\n" + json.dumps(VALID_ANSWER) + "\n```"
     assert parse_match_result(raw).score == 72
@@ -233,9 +221,6 @@ def test_analyse_match_gives_up_after_two_bad_answers():
     with pytest.raises(LLMError):
         analyse_match(fake, CV, JOB, "Backend Developer", "Acme")
     assert len(fake.calls) == 2
-
-
-# --- HTTP clients (no network: httpx.MockTransport) --------------------------
 
 
 def _transport(status: int, body: dict, seen: list[httpx.Request]) -> httpx.MockTransport:
@@ -290,9 +275,6 @@ def test_clients_raise_llm_error_on_unexpected_shape(client_cls):
         client.complete("sys", "hello")
 
 
-# --- robustness: truncated, chatty or verbose model answers -----------------
-
-
 @pytest.mark.parametrize("client_cls", [AnthropicClient, OpenAIClient])
 def test_clients_ask_for_enough_output_tokens(client_cls):
     seen: list[httpx.Request] = []
@@ -301,7 +283,6 @@ def test_clients_ask_for_enough_output_tokens(client_cls):
         "choices": [{"message": {"content": "{}"}}],
     }
     client_cls("k", "m", transport=_transport(200, body, seen)).complete("sys", "hello")
-    # Türkçe özet + 10+10 beceri + 5 öneri 1024 token'a sığmayabiliyor.
     assert json.loads(seen[0].content)["max_tokens"] >= 2048
 
 

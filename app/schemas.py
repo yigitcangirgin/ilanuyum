@@ -108,11 +108,9 @@ class StatsRead(BaseModel):
 
 
 def _trimmed(max_items: int, max_chars: int) -> BeforeValidator:
-    """Cut over-long LLM lists/items instead of rejecting the whole analysis."""
-
     def trim(value: object) -> object:
         if not isinstance(value, list):
-            return value  # normal doğrulama hatayı versin
+            return value
         items = value[:max_items]
         return [
             item[: max_chars - 1] + "…" if isinstance(item, str) and len(item) > max_chars else item
@@ -140,7 +138,6 @@ class MatchRequest(BaseModel):
     cv_text: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=50, max_length=CV_TEXT_MAX)
     ]
-    # Optional: overrides (and is saved as) the application's job description.
     job_description: (
         Annotated[
             str,
@@ -151,8 +148,6 @@ class MatchRequest(BaseModel):
 
 
 class MatchResult(BaseModel):
-    """What the LLM must return. Validated strictly before anything is stored."""
-
     score: int = Field(ge=0, le=100)
     summary: str = Field(min_length=1, max_length=1000)
     matched_skills: SkillList = Field(default_factory=list)

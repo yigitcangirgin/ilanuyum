@@ -54,8 +54,6 @@ class Application(Base):
 
 
 class MatchAnalysis(Base):
-    """Result of one LLM comparison between a CV and an application's job posting."""
-
     __tablename__ = "match_analyses"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -64,7 +62,6 @@ class MatchAnalysis(Base):
     )
     score: Mapped[int] = mapped_column(Integer)
     summary: Mapped[str] = mapped_column(Text)
-    # Listeler JSON olarak saklanır; SQLite ve PostgreSQL'de aynı şekilde çalışır.
     matched_skills: Mapped[list[str]] = mapped_column(JSON, default=list)
     missing_skills: Mapped[list[str]] = mapped_column(JSON, default=list)
     suggestions: Mapped[list[str]] = mapped_column(JSON, default=list)

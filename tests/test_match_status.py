@@ -8,7 +8,6 @@ P, R, D, F = MatchStatus.PENDING, MatchStatus.RUNNING, MatchStatus.DONE, MatchSt
 
 
 def test_values_are_plain_strings() -> None:
-    # Veritabanında düz metin olarak saklanacaklar.
     assert [s.value for s in MatchStatus] == ["pending", "running", "done", "failed"]
 
 
