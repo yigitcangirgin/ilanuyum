@@ -40,8 +40,10 @@ done
 echo "skills: $SKILLS"
 [ "$SKILLS" = "['Docker', 'FastAPI', 'PostgreSQL', 'Python']" ]
 
-docker compose logs --no-color worker | grep -q "extract_application_skills.*succeeded"
+WORKER_LOGS=$(docker compose logs --no-color worker)
+grep -q "extract_application_skills.*succeeded" <<< "$WORKER_LOGS"
 echo "worker processed the job"
 
-curl -fsS "$BASE/applications/skills/stats" -H "$AUTH" | json "[0]['count']" | grep -qx 1
+TOP_COUNT=$(curl -fsS "$BASE/applications/skills/stats" -H "$AUTH" | json "[0]['count']")
+[ "$TOP_COUNT" = "1" ]
 echo "smoke test passed"
