@@ -3,12 +3,13 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
+from kombu.exceptions import OperationalError
 from sqlalchemy import func, select
 
-from app.deps import CurrentUser, DbSession, Llm
-from app.llm import LLMError
-from app.match_status import MatchStatus
-from app.matching import analyse_match
+from app.config import settings
+from app.deps import CurrentUser, DbSession
+from app.llm import llm_is_configured
+from app.match_status import MatchStatus, transition
 from app.models import Application, ApplicationStatus, MatchAnalysis
 from app.schemas import (
     ApplicationCreate,
@@ -18,6 +19,7 @@ from app.schemas import (
     MatchRequest,
     StatsRead,
 )
+from app.tasks import run_match_analysis
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -121,43 +123,62 @@ def delete_application(application_id: int, db: DbSession, user: CurrentUser) ->
 @router.post(
     "/{application_id}/match",
     response_model=MatchRead,
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
         422: {"description": "No job description on the application or in the request"},
-        502: {"description": "The LLM provider failed or returned an invalid analysis"},
-        503: {"description": "No LLM API key configured"},
+        503: {"description": "No LLM API key configured, or the job queue is unavailable"},
     },
 )
 def create_match_analysis(
-    application_id: int, payload: MatchRequest, db: DbSession, user: CurrentUser, llm: Llm
+    application_id: int, payload: MatchRequest, db: DbSession, user: CurrentUser
 ) -> MatchAnalysis:
     application = _get_owned(db, user, application_id)
+    if not llm_is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Match analysis is not configured: set the API key for LLM_PROVIDER",
+        )
     if payload.job_description is not None:
         application.job_description = payload.job_description
-    job_description = (application.job_description or "").strip()
-    if not job_description:
+    if not (application.job_description or "").strip():
         raise HTTPException(
             status_code=422,
             detail="Add a job_description to the application or send one in the request",
         )
 
-    try:
-        result = analyse_match(
-            llm, payload.cv_text, job_description, application.position, application.company
-        )
-    except LLMError as exc:
-        db.rollback()
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
     analysis = MatchAnalysis(
         application_id=application.id,
-        model=llm.model,
-        status=MatchStatus.DONE.value,
-        **result.model_dump(),
+        cv_text=payload.cv_text,
+        model=settings.resolved_llm_model,
     )
     db.add(analysis)
     db.commit()
+
+    try:
+        run_match_analysis.delay(analysis.id)
+    except OperationalError as exc:
+        analysis.status = transition(MatchStatus.PENDING, MatchStatus.FAILED).value
+        analysis.error = "Queue unavailable"
+        analysis.cv_text = None
+        db.commit()
+        raise HTTPException(status_code=503, detail="Queue unavailable") from exc
+
     db.refresh(analysis)
+    return analysis
+
+
+@router.get("/{application_id}/matches/{match_id}", response_model=MatchRead)
+def get_match_analysis(
+    application_id: int, match_id: int, db: DbSession, user: CurrentUser
+) -> MatchAnalysis:
+    application = _get_owned(db, user, application_id)
+    analysis = db.scalars(
+        select(MatchAnalysis).where(
+            MatchAnalysis.id == match_id, MatchAnalysis.application_id == application.id
+        )
+    ).first()
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Match analysis not found")
     return analysis
 
 

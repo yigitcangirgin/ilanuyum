@@ -1,6 +1,5 @@
 """Shared FastAPI dependencies."""
 
-from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
@@ -8,7 +7,6 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.llm import LLMClient, build_llm_client
 from app.models import User
 from app.security import decode_access_token
 
@@ -37,19 +35,3 @@ def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: DbSessio
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
-
-
-def get_llm_client() -> Iterator[LLMClient]:
-    client = build_llm_client()
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Match analysis is not configured: set the API key for LLM_PROVIDER",
-        )
-    try:
-        yield client
-    finally:
-        client.close()
-
-
-Llm = Annotated[LLMClient, Depends(get_llm_client)]

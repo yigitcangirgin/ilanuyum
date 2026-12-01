@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  # tabloların Base'e kayıt olması için
+import app.tasks as tasks
 from app.database import Base, get_db
 from app.main import app
 from app.worker import celery_app
@@ -39,7 +40,11 @@ def session_maker() -> Iterator[sessionmaker[Session]]:
 
 
 @pytest.fixture
-def client(session_maker: sessionmaker[Session]) -> Iterator[TestClient]:
+def client(
+    session_maker: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setattr(tasks, "session_factory", session_maker)
+
     def override_get_db() -> Iterator[Any]:
         db = session_maker()
         try:

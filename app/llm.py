@@ -121,11 +121,22 @@ def _post_json(http: httpx.Client, url: str, payload: dict) -> dict:
         raise LLMError("LLM provider returned invalid JSON") from exc
 
 
+def _api_key() -> str | None:
+    if settings.llm_provider == "anthropic":
+        return settings.anthropic_api_key
+    return settings.openai_api_key
+
+
+def llm_is_configured() -> bool:
+    return bool(_api_key())
+
+
 def build_llm_client() -> AnthropicClient | OpenAIClient | None:
+    key = _api_key()
+    if not key:
+        return None
     model = settings.resolved_llm_model
     timeout = settings.llm_timeout_seconds
-    if settings.llm_provider == "anthropic" and settings.anthropic_api_key:
-        return AnthropicClient(settings.anthropic_api_key, model, timeout)
-    if settings.llm_provider == "openai" and settings.openai_api_key:
-        return OpenAIClient(settings.openai_api_key, model, timeout)
-    return None
+    if settings.llm_provider == "anthropic":
+        return AnthropicClient(key, model, timeout)
+    return OpenAIClient(key, model, timeout)

@@ -60,21 +60,25 @@ This starts PostgreSQL, applies the migrations, and serves the app on port 8000.
 | PUT | `/applications/{id}` | yes | Replace |
 | PATCH | `/applications/{id}` | yes | Partial update |
 | DELETE | `/applications/{id}` | yes | Delete (204) |
-| POST | `/applications/{id}/match` | yes | Compare a CV with the job posting using an LLM (201) |
+| POST | `/applications/{id}/match` | yes | Queue a CV vs. job posting analysis (202) |
+| GET | `/applications/{id}/matches/{match_id}` | yes | One analysis and its status |
 | GET | `/applications/{id}/matches` | yes | Previous match analyses, newest first |
 
 ## CV match analysis (LLM)
 
-`POST /applications/{id}/match` compares a CV with the application's job posting and returns a
-fit score with the matched and missing requirements and concrete suggestions.
+`POST /applications/{id}/match` queues a comparison of a CV with the application's job posting
+and answers `202 Accepted` right away. A Celery worker calls the LLM in the background; the
+client polls `GET /applications/{id}/matches/{match_id}` until `status` is `done` or `failed`.
+The result is a fit score with the matched and missing requirements and concrete suggestions.
 
 ```jsonc
 // request
 {"cv_text": "Python backend developer ...", "job_description": "We are hiring ... (optional)"}
 
-// response (201)
+// GET /applications/3/matches/1 once the worker is done
 {
-  "id": 1, "application_id": 3, "score": 72, "model": "claude-haiku-5-5",
+  "id": 1, "application_id": 3, "status": "done", "score": 72,
+  "model": "claude-haiku-5-5", "error": null,
   "summary": "Strong FastAPI and PostgreSQL match; no Kubernetes experience.",
   "matched_skills": ["FastAPI", "PostgreSQL", "Docker"],
   "missing_skills": ["Kubernetes"],
@@ -89,15 +93,19 @@ How it works:
   comes from the environment. Both are called with plain `httpx`, no vendor SDK. Without a key the
   endpoint answers 503 and the rest of the API keeps working.
 - **Validated output.** The model must answer with one JSON object, which is validated with a
-  Pydantic schema (score 0-100, bounded lists and lengths). An invalid answer is retried once;
-  if it fails again the API returns 502 and nothing is stored.
+  Pydantic schema (score 0-100, bounded lists and lengths). An invalid answer is retried once.
+- **Background job.** The analysis moves `pending -> running -> done | failed`. Provider errors
+  are retried with exponential backoff (3 attempts in total); a task that finds the analysis
+  already finished does nothing, so a redelivered message never pays for a second LLM call.
+  If the queue is down the request answers 503 and the analysis is marked `failed`.
 - **Prompt-injection aware.** The CV and the posting are passed inside `<cv>` and `<job_posting>`
   tags and the system prompt tells the model to treat them as data, never as instructions.
-- **Privacy.** The CV text is used for the request only and is not stored; only the analysis is.
+- **Privacy.** The CV text is kept only until the worker finishes, then deleted; it is never
+  returned by the API.
 - **Ownership.** Same rule as the rest of the API: another user's application returns 404, before
   any paid LLM call is made.
-- **Tested without network.** The endpoint tests replace the LLM with a fake through FastAPI
-  dependency overrides, and the HTTP clients are tested with `httpx.MockTransport`.
+- **Tested without network.** Celery runs tasks eagerly in tests, the LLM is replaced with a
+  fake, and the HTTP clients are tested with `httpx.MockTransport`.
 
 ## Project structure
 
@@ -109,9 +117,12 @@ app/
   models.py          SQLAlchemy models
   schemas.py         Pydantic schemas
   security.py        password hashing, JWT
-  deps.py            auth and LLM client dependencies
+  deps.py            auth dependencies
   llm.py             Anthropic / OpenAI clients over httpx
   matching.py        CV <-> job posting prompt, parsing and validation
+  match_status.py    analysis status transitions
+  worker.py          Celery app
+  tasks.py           background jobs
   routers/           health, auth, applications, pages
   templates/         Jinja2 pages
   static/            CSS and JS
@@ -175,7 +186,7 @@ examples. These are the main things I took away:
 ### What I would improve next
 
 - Add search and sorting for applications.
-- Accept CV uploads (PDF/DOCX) for the match analysis, and run it as a background job.
+- Accept CV uploads (PDF/DOCX) for the match analysis.
 - Use embeddings with pgvector to rank all saved postings against a CV.
 - Rate-limit the match endpoint per user to keep LLM costs under control.
 - Add refresh tokens and rate limiting for login attempts.
