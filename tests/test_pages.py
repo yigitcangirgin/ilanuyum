@@ -19,5 +19,11 @@ def test_pages_are_hidden_from_openapi(client: TestClient, path: str) -> None:
 
 def test_dashboard_has_skill_and_match_sections(client: TestClient) -> None:
     html = client.get("/app").text
-    for element_id in ("f-description", "skill-stats", "match-form", "match-status", "match-result"):
+    for element_id in (
+        "f-description",
+        "skill-stats",
+        "match-form",
+        "match-status",
+        "match-result",
+    ):
         assert f'id="{element_id}"' in html
