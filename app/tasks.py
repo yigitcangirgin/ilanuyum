@@ -1,0 +1,115 @@
+"""Background jobs run by the Celery worker."""
+
+import logging
+
+from celery import Task
+from celery.exceptions import Retry
+from sqlalchemy.orm import Session
+
+from app.cache import get_redis, invalidate_user
+from app.database import SessionLocal
+from app.llm import LLMError, build_llm_client
+from app.match_status import MatchStatus, transition
+from app.matching import analyse_match
+from app.models import Application, MatchAnalysis
+from app.skills import extract
+from app.worker import celery_app
+
+session_factory = SessionLocal
+llm_factory = build_llm_client
+
+ERROR_MAX = 500
+MATCH_TIME_LIMIT = 120
+
+logger = logging.getLogger(__name__)
+
+
+def _fail(db: Session, analysis: MatchAnalysis, message: str) -> None:
+    analysis.status = transition(MatchStatus(analysis.status), MatchStatus.FAILED).value
+    analysis.error = message[:ERROR_MAX]
+    analysis.cv_text = None
+    db.commit()
+
+
+def _fail_by_id(analysis_id: int, message: str) -> None:
+    with session_factory() as db:
+        analysis = db.get(MatchAnalysis, analysis_id)
+        if analysis is None or MatchStatus(analysis.status) in (
+            MatchStatus.DONE,
+            MatchStatus.FAILED,
+        ):
+            return
+        _fail(db, analysis, message)
+
+
+@celery_app.task(bind=True, max_retries=2, soft_time_limit=MATCH_TIME_LIMIT)
+def run_match_analysis(self: Task, analysis_id: int) -> None:
+    try:
+        _run_match_analysis(self, analysis_id)
+    except Retry:
+        raise
+    except Exception as exc:
+        logger.exception("match analysis %s failed", analysis_id)
+        _fail_by_id(analysis_id, f"Unexpected error: {type(exc).__name__}")
+
+
+def _run_match_analysis(self: Task, analysis_id: int) -> None:
+    with session_factory() as db:
+        analysis = db.get(MatchAnalysis, analysis_id)
+        if analysis is None:
+            return
+        status = MatchStatus(analysis.status)
+        if status in (MatchStatus.DONE, MatchStatus.FAILED):
+            return
+        if status is MatchStatus.PENDING:
+            analysis.status = transition(status, MatchStatus.RUNNING).value
+            db.commit()
+
+        llm = llm_factory()
+        if llm is None:
+            _fail(db, analysis, "LLM is not configured")
+            return
+
+        application = analysis.application
+        try:
+            result = analyse_match(
+                llm,
+                analysis.cv_text or "",
+                application.job_description or "",
+                application.position,
+                application.company,
+            )
+        except LLMError as exc:
+            if self.request.retries < self.max_retries:
+                raise self.retry(exc=exc, countdown=2**self.request.retries) from exc
+            _fail(db, analysis, str(exc))
+            return
+        finally:
+            llm.close()
+
+        for field, value in result.model_dump().items():
+            setattr(analysis, field, value)
+        analysis.model = llm.model
+        analysis.status = transition(MatchStatus.RUNNING, MatchStatus.DONE).value
+        analysis.cv_text = None
+        db.commit()
+
+
+@celery_app.task
+def extract_application_skills(application_id: int) -> None:
+    with session_factory() as db:
+        application = db.get(Application, application_id)
+        if application is None:
+            return
+        text = (application.job_description or "").strip()
+        if text:
+            found = extract(text)
+            application.skills = found.skills
+            application.experience_years = found.experience_years
+            application.seniority = found.seniority
+        else:
+            application.skills = None
+            application.experience_years = None
+            application.seniority = None
+        db.commit()
+        invalidate_user(get_redis(), application.owner_id)

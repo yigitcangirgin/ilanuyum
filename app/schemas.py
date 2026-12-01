@@ -3,9 +3,21 @@
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
+from app.match_status import MatchStatus
 from app.models import ApplicationStatus
+
+JOB_DESCRIPTION_MAX = 20_000
+CV_TEXT_MAX = 20_000
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -46,6 +58,7 @@ class ApplicationBase(BaseModel):
     status: ApplicationStatus = ApplicationStatus.APPLIED
     applied_at: date = Field(default_factory=date.today)
     notes: str | None = Field(default=None, max_length=5000)
+    job_description: str | None = Field(default=None, max_length=JOB_DESCRIPTION_MAX)
 
     @field_validator("job_url")
     @classmethod
@@ -66,6 +79,7 @@ class ApplicationUpdate(BaseModel):
     status: ApplicationStatus | None = None
     applied_at: date | None = None
     notes: str | None = Field(default=None, max_length=5000)
+    job_description: str | None = Field(default=None, max_length=JOB_DESCRIPTION_MAX)
 
     @field_validator("job_url")
     @classmethod
@@ -85,6 +99,9 @@ class ApplicationRead(ApplicationBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    skills: list[str] | None = None
+    experience_years: int | None = None
+    seniority: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -92,3 +109,72 @@ class ApplicationRead(ApplicationBase):
 class StatsRead(BaseModel):
     total: int
     by_status: dict[str, int]
+
+
+class SkillCount(BaseModel):
+    skill: str
+    count: int
+
+
+def _trimmed(max_items: int, max_chars: int) -> BeforeValidator:
+    def trim(value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        items = value[:max_items]
+        return [
+            item[: max_chars - 1] + "…" if isinstance(item, str) and len(item) > max_chars else item
+            for item in items
+        ]
+
+    return BeforeValidator(trim)
+
+
+SkillList = Annotated[
+    list[Annotated[str, StringConstraints(max_length=100)]],
+    Field(max_length=20),
+    _trimmed(20, 100),
+]
+SuggestionList = Annotated[
+    list[Annotated[str, StringConstraints(max_length=300)]],
+    Field(max_length=10),
+    _trimmed(10, 300),
+]
+
+
+class MatchRequest(BaseModel):
+    """Body for POST /applications/{id}/match."""
+
+    cv_text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=50, max_length=CV_TEXT_MAX)
+    ]
+    job_description: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=50, max_length=JOB_DESCRIPTION_MAX),
+        ]
+        | None
+    ) = None
+
+
+class MatchResult(BaseModel):
+    score: int = Field(ge=0, le=100)
+    summary: str = Field(min_length=1, max_length=1000)
+    matched_skills: SkillList = Field(default_factory=list)
+    missing_skills: SkillList = Field(default_factory=list)
+    suggestions: SuggestionList = Field(default_factory=list)
+
+
+class MatchRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    application_id: int
+    status: MatchStatus
+    score: int | None = None
+    summary: str | None = None
+    matched_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+    error: str | None = None
+    model: str
+    created_at: datetime

@@ -1,0 +1,58 @@
+"""Redis cache for per-user stats and a fixed-window rate limit."""
+
+import json
+import time
+from collections.abc import Callable
+from typing import Any
+
+from redis import Redis
+from redis.exceptions import RedisError
+
+from app.config import settings
+
+_client: Redis | None = None
+
+
+def get_redis() -> Redis:
+    global _client
+    if _client is None:
+        _client = Redis.from_url(
+            settings.redis_url, decode_responses=True, socket_timeout=1, socket_connect_timeout=1
+        )
+    return _client
+
+
+def cached_json(r: Redis, key: str, ttl: int, compute: Callable[[], Any]) -> Any:
+    try:
+        hit = r.get(key)
+        if hit is not None:
+            return json.loads(hit)
+    except RedisError:
+        return compute()
+    value = compute()
+    try:
+        r.set(key, json.dumps(value), ex=ttl)
+    except RedisError:
+        pass
+    return value
+
+
+def invalidate_user(r: Redis, user_id: int) -> None:
+    try:
+        r.delete(f"stats:{user_id}", f"skills:{user_id}")
+    except RedisError:
+        pass
+
+
+def check_rate_limit(r: Redis, user_id: int, limit: int, window: int = 3600) -> int | None:
+    now = int(time.time())
+    key = f"rl:match:{user_id}:{now // window}"
+    try:
+        count = r.incr(key)
+        if count == 1:
+            r.expire(key, window)
+    except RedisError:
+        return None
+    if count > limit:
+        return window - now % window
+    return None

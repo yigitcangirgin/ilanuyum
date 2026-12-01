@@ -13,14 +13,18 @@ A job application tracker: a clean REST API (FastAPI) with a small, dependency-f
 - Full CRUD for job applications, with `PUT` (replace) and `PATCH` (partial update)
 - Filter by status, paginate with `skip` / `limit`
 - Per-status statistics endpoint
+- CV vs. job posting match analysis with an LLM, run by a Celery worker
+- Skills, experience and seniority extracted from job descriptions, with a "most requested skills" view
+- Redis cache for statistics and a per-user hourly limit on match analyses
 - Strict per-user isolation: you can never see or touch another user's data
 - Vanilla JS dashboard (no frameworks, no CDNs), light and dark mode, responsive
-- Alembic migrations, Docker Compose with PostgreSQL (pgvector image), GitHub Actions CI
+- Alembic migrations, Docker Compose (API, worker, PostgreSQL, RabbitMQ, Redis), GitHub Actions CI with a Compose smoke test
 
 ## Tech stack
 
 Python 3.12+, FastAPI, SQLAlchemy 2.0 (sync), Pydantic v2, PyJWT, pwdlib (argon2), Jinja2,
-Alembic, SQLite (default) / PostgreSQL, pytest + httpx, ruff, uv.
+Alembic, Celery, RabbitMQ, Redis, SQLite (default) / PostgreSQL, pytest + httpx, fakeredis,
+ruff, uv.
 
 ## Quick start
 
@@ -43,7 +47,32 @@ Change `SECRET_KEY` outside development.
 docker compose up --build
 ```
 
-This starts PostgreSQL, applies the migrations, and serves the app on port 8000.
+This starts PostgreSQL, RabbitMQ, Redis, the API (which applies the migrations) and the
+Celery worker, and serves the app on port 8000. Set `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`
+with `LLM_PROVIDER=openai`) to enable match analysis; everything else works without it.
+
+`scripts/smoke.sh` brings the stack up, adds a job posting and checks that the worker
+extracted its skills. CI runs it after the unit tests.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Dashboard] -->|REST| API[FastAPI]
+    API -->|SQL| DB[(PostgreSQL)]
+    API -->|cache, rate limit| R[(Redis)]
+    API -->|publish task| MQ[[RabbitMQ]]
+    MQ --> W[Celery worker]
+    W -->|SQL| DB
+    W -->|invalidate cache| R
+    W -->|HTTPS| LLM[LLM provider]
+```
+
+**Why a queue?** An LLM call takes seconds and depends on an outside service that can be
+slow or down. Keeping it out of the request means the API answers right away (`202`),
+provider errors are retried with backoff without the user waiting, and a worker crash puts
+the message back on the queue (`acks_late`). Skill extraction also goes through the queue,
+but it is cheap, so if RabbitMQ is down it simply runs inside the request.
 
 ## API
 
@@ -55,11 +84,63 @@ This starts PostgreSQL, applies the migrations, and serves the app on port 8000.
 | GET | `/auth/me` | yes | Current user |
 | GET | `/applications` | yes | List; `status`, `skip`, `limit` query params |
 | GET | `/applications/stats` | yes | Totals and counts per status |
+| GET | `/applications/skills/stats` | yes | Most requested skills across your job postings |
 | POST | `/applications` | yes | Create (201) |
 | GET | `/applications/{id}` | yes | Read one (404 if missing or not yours) |
 | PUT | `/applications/{id}` | yes | Replace |
 | PATCH | `/applications/{id}` | yes | Partial update |
 | DELETE | `/applications/{id}` | yes | Delete (204) |
+| POST | `/applications/{id}/match` | yes | Queue a CV vs. job posting analysis (202) |
+| GET | `/applications/{id}/matches/{match_id}` | yes | One analysis and its status |
+| GET | `/applications/{id}/matches` | yes | Previous match analyses, newest first |
+
+## CV match analysis (LLM)
+
+`POST /applications/{id}/match` queues a comparison of a CV with the application's job posting
+and answers `202 Accepted` right away. A Celery worker calls the LLM in the background; the
+client polls `GET /applications/{id}/matches/{match_id}` until `status` is `done` or `failed`.
+The result is a fit score with the matched and missing requirements and concrete suggestions.
+
+```jsonc
+// request
+{"cv_text": "Python backend developer ...", "job_description": "We are hiring ... (optional)"}
+
+// GET /applications/3/matches/1 once the worker is done
+{
+  "id": 1, "application_id": 3, "status": "done", "score": 72,
+  "model": "claude-haiku-5-5", "error": null,
+  "summary": "Strong FastAPI and PostgreSQL match; no Kubernetes experience.",
+  "matched_skills": ["FastAPI", "PostgreSQL", "Docker"],
+  "missing_skills": ["Kubernetes"],
+  "suggestions": ["Mention the Docker Compose setup in the CV."],
+  "created_at": "2026-11-10T00:00:00Z"
+}
+```
+
+How it works:
+
+- **Provider-agnostic.** Anthropic (default) or OpenAI, chosen with `LLM_PROVIDER`; the API key
+  comes from the environment. Both are called with plain `httpx`, no vendor SDK. Without a key the
+  endpoint answers 503 and the rest of the API keeps working.
+- **Validated output.** The model must answer with one JSON object, which is validated with a
+  Pydantic schema (score 0-100, bounded lists and lengths). An invalid answer is retried once.
+- **Background job.** The analysis moves `pending -> running -> done | failed`. Provider errors
+  are retried with exponential backoff (3 attempts in total); a task that finds the analysis
+  already finished does nothing, so a redelivered message never pays for a second LLM call.
+  If the queue is down the request answers 503 and the analysis is marked `failed`.
+- **Prompt-injection aware.** The CV and the posting are passed inside `<cv>` and `<job_posting>`
+  tags and the system prompt tells the model to treat them as data, never as instructions.
+- **Privacy.** The CV text is kept only until the worker finishes, then deleted; it is never
+  returned by the API.
+- **Rate limit.** Each user can request 10 analyses per hour (`MATCH_RATE_LIMIT_PER_HOUR`); the
+  next request gets `429` with a `Retry-After` header. The counter lives in Redis.
+- **Cache.** `/applications/stats` and `/applications/skills/stats` are cached in Redis per user
+  and cleared on every write. If Redis is down the API reads from the database and the rate
+  limit is skipped, so nothing returns 500.
+- **Ownership.** Same rule as the rest of the API: another user's application returns 404, before
+  any paid LLM call is made.
+- **Tested without network.** Celery runs tasks eagerly in tests, the LLM is replaced with a
+  fake, and the HTTP clients are tested with `httpx.MockTransport`.
 
 ## Project structure
 
@@ -72,11 +153,19 @@ app/
   schemas.py         Pydantic schemas
   security.py        password hashing, JWT
   deps.py            auth dependencies
+  llm.py             Anthropic / OpenAI clients over httpx
+  matching.py        CV <-> job posting prompt, parsing and validation
+  match_status.py    analysis status transitions
+  worker.py          Celery app
+  tasks.py           background jobs
+  skills.py          rule-based skill, experience and seniority extraction
+  cache.py           Redis cache and rate limit
   routers/           health, auth, applications, pages
   templates/         Jinja2 pages
   static/            CSS and JS
 alembic/             migrations
 tests/               pytest suite
+scripts/smoke.sh     Docker Compose smoke test
 docs/                screenshots
 ```
 
@@ -107,8 +196,7 @@ See [ROADMAP.md](ROADMAP.md).
 ## What I learned
 
 I built İlanUyum to practice backend development with FastAPI beyond tutorial-level
-examples. I used Claude as a pair-programming assistant while building it, then went through
-the code to understand every layer. These are the main things I took away:
+examples. These are the main things I took away:
 
 - **Layered structure.** I keep the database models (`models.py`) and the API schemas
   (`schemas.py`) separate. The models describe tables; the schemas describe what the API
@@ -136,6 +224,6 @@ the code to understand every layer. These are the main things I took away:
 ### What I would improve next
 
 - Add search and sorting for applications.
-- Let users upload a CV and compare it with a job posting (the original idea behind the
-  project), using background jobs and vector search with pgvector.
+- Accept CV uploads (PDF/DOCX) for the match analysis.
+- Use embeddings with pgvector to rank all saved postings against a CV.
 - Add refresh tokens and rate limiting for login attempts.
