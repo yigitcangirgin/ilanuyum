@@ -132,3 +132,56 @@ def test_unconfigured_llm_fails_without_retry(db, monkeypatch, make_analysis):
     analysis = _reload(db, analysis_id)
     assert analysis.status == "failed"
     assert analysis.cv_text is None
+
+
+# ---------- skill extraction ----------
+
+
+@pytest.fixture
+def make_application(db: Session) -> Callable[..., int]:
+    def _make(job_description: str | None) -> int:
+        user = User(email=f"s{db.query(User).count()}@example.com", hashed_password="x")
+        application = Application(
+            owner=user, company="Acme", position="Dev", job_description=job_description
+        )
+        db.add(application)
+        db.commit()
+        return application.id
+
+    return _make
+
+
+def _reload_application(db: Session, application_id: int) -> Application:
+    db.expire_all()
+    application = db.get(Application, application_id)
+    assert application is not None
+    return application
+
+
+def test_extract_skills_fills_fields(db, make_application):
+    application_id = make_application("Junior Python developer, FastAPI and Docker, 1 yıl")
+
+    assert tasks.extract_application_skills.delay(application_id).successful()
+
+    application = _reload_application(db, application_id)
+    assert application.skills == ["Docker", "FastAPI", "Python"]
+    assert application.experience_years == 1
+    assert application.seniority == "junior"
+
+
+def test_extract_skills_clears_fields_without_description(db, make_application):
+    application_id = make_application(None)
+    application = _reload_application(db, application_id)
+    application.skills, application.experience_years, application.seniority = ["Go"], 5, "senior"
+    db.commit()
+
+    assert tasks.extract_application_skills.delay(application_id).successful()
+
+    application = _reload_application(db, application_id)
+    assert application.skills is None
+    assert application.experience_years is None
+    assert application.seniority is None
+
+
+def test_extract_skills_ignores_missing_application(db):
+    assert tasks.extract_application_skills.delay(9999).successful()

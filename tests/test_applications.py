@@ -5,6 +5,9 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from kombu.exceptions import OperationalError
+
+import app.tasks as tasks
 
 Headers = dict[str, str]
 Factory = Callable[..., dict[str, Any]]
@@ -424,3 +427,131 @@ def test_new_application_has_no_extracted_skills_yet(client, auth_headers, make_
     assert application["skills"] is None
     assert application["experience_years"] is None
     assert application["seniority"] is None
+
+
+# ---------- extracted skills ----------
+
+PYTHON_JOB = "Junior Python developer with FastAPI and PostgreSQL. 0-1 yıl deneyim."
+JAVA_JOB = "Senior Java engineer, Spring Boot and PostgreSQL, 5+ years."
+
+
+def test_create_with_description_extracts_skills(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] == ["FastAPI", "PostgreSQL", "Python"]
+    assert saved["seniority"] == "junior"
+
+
+def test_patch_description_recomputes_skills(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    client.patch(
+        f"/applications/{created['id']}", json={"job_description": JAVA_JOB}, headers=auth_headers
+    )
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] == ["Java", "PostgreSQL", "Spring"]
+    assert saved["experience_years"] == 5
+    assert saved["seniority"] == "senior"
+
+
+def test_clearing_description_clears_skills(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    client.patch(
+        f"/applications/{created['id']}", json={"job_description": None}, headers=auth_headers
+    )
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] is None
+    assert saved["seniority"] is None
+
+
+def test_put_without_description_clears_skills(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    client.put(
+        f"/applications/{created['id']}",
+        json={"company": "Acme", "position": "Backend Developer"},
+        headers=auth_headers,
+    )
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] is None
+
+
+def test_patch_other_fields_keeps_skills(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    client.patch(
+        f"/applications/{created['id']}", json={"status": "interview"}, headers=auth_headers
+    )
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] == ["FastAPI", "PostgreSQL", "Python"]
+
+
+def test_skills_are_extracted_even_when_queue_is_down(
+    client: TestClient,
+    auth_headers: Headers,
+    make_application: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broker_down(*args: Any, **kwargs: Any) -> None:
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(tasks.extract_application_skills, "delay", broker_down)
+
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] == ["FastAPI", "PostgreSQL", "Python"]
+
+
+def test_skill_stats_counts_and_order(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    make_application(auth_headers, job_description=PYTHON_JOB)
+    make_application(auth_headers, job_description=JAVA_JOB)
+    make_application(auth_headers, job_description="Python and Docker")
+    make_application(auth_headers)
+
+    response = client.get("/applications/skills/stats", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"skill": "PostgreSQL", "count": 2},
+        {"skill": "Python", "count": 2},
+        {"skill": "Docker", "count": 1},
+        {"skill": "FastAPI", "count": 1},
+        {"skill": "Java", "count": 1},
+        {"skill": "Spring", "count": 1},
+    ]
+
+
+def test_skill_stats_are_per_user(
+    client: TestClient,
+    auth_headers: Headers,
+    other_auth_headers: Headers,
+    make_application: Factory,
+) -> None:
+    make_application(auth_headers, job_description=PYTHON_JOB)
+
+    response = client.get("/applications/skills/stats", headers=other_auth_headers)
+
+    assert response.json() == []
+
+
+def test_skill_stats_require_authentication(client: TestClient) -> None:
+    assert client.get("/applications/skills/stats").status_code == 401

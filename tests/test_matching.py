@@ -391,3 +391,15 @@ def test_build_llm_client_without_key_returns_none(monkeypatch):
     monkeypatch.setattr(settings, "anthropic_api_key", None)
     monkeypatch.setattr(settings, "openai_api_key", None)
     assert build_llm_client() is None
+
+
+def test_job_description_in_match_request_updates_skills(
+    client, auth_headers, make_application, use_llm
+):
+    use_llm(json.dumps(VALID_ANSWER))
+    application = make_application(auth_headers)
+
+    _match(client, auth_headers, application["id"], job_description=JOB)
+
+    saved = client.get(f"/applications/{application['id']}", headers=auth_headers).json()
+    assert saved["skills"] == ["FastAPI", "Kubernetes", "PostgreSQL"]

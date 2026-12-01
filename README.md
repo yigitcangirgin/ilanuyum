@@ -55,6 +55,7 @@ This starts PostgreSQL, applies the migrations, and serves the app on port 8000.
 | GET | `/auth/me` | yes | Current user |
 | GET | `/applications` | yes | List; `status`, `skip`, `limit` query params |
 | GET | `/applications/stats` | yes | Totals and counts per status |
+| GET | `/applications/skills/stats` | yes | Most requested skills across your job postings |
 | POST | `/applications` | yes | Create (201) |
 | GET | `/applications/{id}` | yes | Read one (404 if missing or not yours) |
 | PUT | `/applications/{id}` | yes | Replace |

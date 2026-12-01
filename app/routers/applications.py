@@ -1,5 +1,6 @@
 """CRUD and stats endpoints for job applications."""
 
+from collections import Counter
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -17,9 +18,10 @@ from app.schemas import (
     ApplicationUpdate,
     MatchRead,
     MatchRequest,
+    SkillCount,
     StatsRead,
 )
-from app.tasks import run_match_analysis
+from app.tasks import extract_application_skills, run_match_analysis
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -29,6 +31,13 @@ def _to_columns(data: dict[str, Any]) -> dict[str, Any]:
     if "status" in data:
         data["status"] = ApplicationStatus(data["status"]).value
     return data
+
+
+def _queue_skill_extraction(application_id: int) -> None:
+    try:
+        extract_application_skills.delay(application_id)
+    except OperationalError:
+        extract_application_skills(application_id)
 
 
 def _get_owned(db: DbSession, user: CurrentUser, application_id: int) -> Application:
@@ -74,11 +83,25 @@ def application_stats(db: DbSession, user: CurrentUser) -> StatsRead:
     return StatsRead(total=sum(by_status.values()), by_status=by_status)
 
 
+@router.get("/skills/stats", response_model=list[SkillCount])
+def skill_stats(db: DbSession, user: CurrentUser) -> list[SkillCount]:
+    rows = db.scalars(
+        select(Application.skills).where(
+            Application.owner_id == user.id, Application.skills.is_not(None)
+        )
+    ).all()
+    counts = Counter(skill for skills in rows for skill in skills)
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
+    return [SkillCount(skill=skill, count=count) for skill, count in ranked]
+
+
 @router.post("", response_model=ApplicationRead, status_code=status.HTTP_201_CREATED)
 def create_application(payload: ApplicationCreate, db: DbSession, user: CurrentUser) -> Application:
     application = Application(owner_id=user.id, **_to_columns(payload.model_dump()))
     db.add(application)
     db.commit()
+    if application.job_description:
+        _queue_skill_extraction(application.id)
     db.refresh(application)
     return application
 
@@ -96,6 +119,7 @@ def replace_application(
     for field, value in _to_columns(payload.model_dump()).items():
         setattr(application, field, value)
     db.commit()
+    _queue_skill_extraction(application.id)
     db.refresh(application)
     return application
 
@@ -105,9 +129,12 @@ def update_application(
     application_id: int, payload: ApplicationUpdate, db: DbSession, user: CurrentUser
 ) -> Application:
     application = _get_owned(db, user, application_id)
-    for field, value in _to_columns(payload.model_dump(exclude_unset=True)).items():
+    changes = _to_columns(payload.model_dump(exclude_unset=True))
+    for field, value in changes.items():
         setattr(application, field, value)
     db.commit()
+    if "job_description" in changes:
+        _queue_skill_extraction(application.id)
     db.refresh(application)
     return application
 
@@ -153,6 +180,8 @@ def create_match_analysis(
     )
     db.add(analysis)
     db.commit()
+    if payload.job_description is not None:
+        _queue_skill_extraction(application.id)
 
     try:
         run_match_analysis.delay(analysis.id)

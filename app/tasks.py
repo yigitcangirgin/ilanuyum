@@ -7,7 +7,8 @@ from app.database import SessionLocal
 from app.llm import LLMError, build_llm_client
 from app.match_status import MatchStatus, transition
 from app.matching import analyse_match
-from app.models import MatchAnalysis
+from app.models import Application, MatchAnalysis
+from app.skills import extract
 from app.worker import celery_app
 
 session_factory = SessionLocal
@@ -63,4 +64,23 @@ def run_match_analysis(self: Task, analysis_id: int) -> None:
         analysis.model = llm.model
         analysis.status = transition(MatchStatus.RUNNING, MatchStatus.DONE).value
         analysis.cv_text = None
+        db.commit()
+
+
+@celery_app.task
+def extract_application_skills(application_id: int) -> None:
+    with session_factory() as db:
+        application = db.get(Application, application_id)
+        if application is None:
+            return
+        text = (application.job_description or "").strip()
+        if text:
+            found = extract(text)
+            application.skills = found.skills
+            application.experience_years = found.experience_years
+            application.seniority = found.seniority
+        else:
+            application.skills = None
+            application.experience_years = None
+            application.seniority = None
         db.commit()

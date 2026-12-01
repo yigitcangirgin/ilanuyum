@@ -111,6 +111,11 @@ class StatsRead(BaseModel):
     by_status: dict[str, int]
 
 
+class SkillCount(BaseModel):
+    skill: str
+    count: int
+
+
 def _trimmed(max_items: int, max_chars: int) -> BeforeValidator:
     def trim(value: object) -> object:
         if not isinstance(value, list):
