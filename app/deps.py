@@ -7,9 +7,8 @@ from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.database import get_db
-from app.llm import AnthropicClient, LLMClient, OpenAIClient
+from app.llm import LLMClient, build_llm_client
 from app.models import User
 from app.security import decode_access_token
 
@@ -41,14 +40,8 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def get_llm_client() -> Iterator[LLMClient]:
-    model = settings.resolved_llm_model
-    timeout = settings.llm_timeout_seconds
-    client: AnthropicClient | OpenAIClient
-    if settings.llm_provider == "anthropic" and settings.anthropic_api_key:
-        client = AnthropicClient(settings.anthropic_api_key, model, timeout)
-    elif settings.llm_provider == "openai" and settings.openai_api_key:
-        client = OpenAIClient(settings.openai_api_key, model, timeout)
-    else:
+    client = build_llm_client()
+    if client is None:
         raise HTTPException(
             status_code=503,
             detail="Match analysis is not configured: set the API key for LLM_PROVIDER",

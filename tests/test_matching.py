@@ -6,36 +6,14 @@ from typing import Any
 
 import httpx
 import pytest
+from fakes import CV, JOB, VALID_ANSWER, FakeLLM
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.deps import get_llm_client
-from app.llm import AnthropicClient, LLMError, OpenAIClient
+from app.llm import AnthropicClient, LLMError, OpenAIClient, build_llm_client
 from app.main import app
 from app.matching import SYSTEM_PROMPT, analyse_match, parse_match_result
-
-CV = "Python backend developer. FastAPI, SQLAlchemy, PostgreSQL, Docker, pytest, JWT auth. " * 2
-JOB = "We need a backend developer with FastAPI, PostgreSQL and Kubernetes experience. " * 2
-
-VALID_ANSWER = {
-    "score": 72,
-    "summary": "Strong FastAPI and PostgreSQL match; no Kubernetes experience.",
-    "matched_skills": ["FastAPI", "PostgreSQL", "Docker"],
-    "missing_skills": ["Kubernetes"],
-    "suggestions": ["Mention the Docker Compose setup in the CV."],
-}
-
-
-class FakeLLM:
-    def __init__(self, *answers: str) -> None:
-        self.model = "fake-model"
-        self.answers = list(answers)
-        self.calls: list[tuple[str, str]] = []
-
-    def complete(self, system: str, user: str) -> str:
-        self.calls.append((system, user))
-        if not self.answers:
-            raise LLMError("no more answers")
-        return self.answers.pop(0)
 
 
 @pytest.fixture
@@ -191,8 +169,6 @@ def test_deleting_application_deletes_its_analyses(client, auth_headers, make_ap
 
 
 def test_without_api_key_returns_503(client, auth_headers, make_application, monkeypatch):
-    from app.config import settings
-
     monkeypatch.setattr(settings, "anthropic_api_key", None)
     monkeypatch.setattr(settings, "openai_api_key", None)
     application = make_application(auth_headers, job_description=JOB)
@@ -322,3 +298,24 @@ def test_parse_trims_over_long_items_instead_of_failing():
     result = parse_match_result(json.dumps(answer))
     assert result.missing_skills == ["x" * 99 + "…"]
     assert len(result.suggestions) == 10
+
+
+@pytest.mark.parametrize(
+    ("provider", "key_field", "client_cls"),
+    [
+        ("anthropic", "anthropic_api_key", AnthropicClient),
+        ("openai", "openai_api_key", OpenAIClient),
+    ],
+)
+def test_build_llm_client_uses_selected_provider(monkeypatch, provider, key_field, client_cls):
+    monkeypatch.setattr(settings, "llm_provider", provider)
+    monkeypatch.setattr(settings, key_field, "key")
+    llm = build_llm_client()
+    assert isinstance(llm, client_cls)
+    llm.close()
+
+
+def test_build_llm_client_without_key_returns_none(monkeypatch):
+    monkeypatch.setattr(settings, "anthropic_api_key", None)
+    monkeypatch.setattr(settings, "openai_api_key", None)
+    assert build_llm_client() is None

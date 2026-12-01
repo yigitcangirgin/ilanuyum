@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  # tabloların Base'e kayıt olması için
@@ -15,6 +15,8 @@ from app.main import app
 from app.worker import celery_app
 
 PASSWORD = "supersecret1"
+USER_EMAIL = "alice@example.com"
+OTHER_EMAIL = "bob@example.com"
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -24,21 +26,22 @@ def celery_eager() -> Iterator[None]:
     celery_app.conf.update(task_always_eager=False, task_eager_propagates=False)
 
 
-USER_EMAIL = "alice@example.com"
-OTHER_EMAIL = "bob@example.com"
-
-
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def session_maker() -> Iterator[sessionmaker[Session]]:
     # StaticPool: tüm bağlantılar aynı in-memory veritabanını görür.
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     Base.metadata.create_all(engine)
-    testing_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
 
+
+@pytest.fixture
+def client(session_maker: sessionmaker[Session]) -> Iterator[TestClient]:
     def override_get_db() -> Iterator[Any]:
-        db = testing_session()
+        db = session_maker()
         try:
             yield db
         finally:
@@ -48,8 +51,6 @@ def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
-    Base.metadata.drop_all(engine)
-    engine.dispose()
 
 
 def register_and_login(client: TestClient, email: str) -> dict[str, str]:

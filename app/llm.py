@@ -4,6 +4,8 @@ from typing import Protocol
 
 import httpx
 
+from app.config import settings
+
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -21,6 +23,8 @@ class LLMClient(Protocol):
     def complete(self, system: str, user: str) -> str:
         """Return the model's text answer for one system + user prompt."""
         ...
+
+    def close(self) -> None: ...
 
 
 class _HttpClientMixin:
@@ -115,3 +119,13 @@ def _post_json(http: httpx.Client, url: str, payload: dict) -> dict:
         return response.json()
     except ValueError as exc:
         raise LLMError("LLM provider returned invalid JSON") from exc
+
+
+def build_llm_client() -> AnthropicClient | OpenAIClient | None:
+    model = settings.resolved_llm_model
+    timeout = settings.llm_timeout_seconds
+    if settings.llm_provider == "anthropic" and settings.anthropic_api_key:
+        return AnthropicClient(settings.anthropic_api_key, model, timeout)
+    if settings.llm_provider == "openai" and settings.openai_api_key:
+        return OpenAIClient(settings.openai_api_key, model, timeout)
+    return None
