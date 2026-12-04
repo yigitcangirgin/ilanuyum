@@ -9,6 +9,7 @@ from kombu.exceptions import OperationalError
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.config import settings
 from app.cv_text import CVTextError, pdf_to_text
 from app.deps import CurrentUser, DbSession
 from app.models import CV, Application, Chunk
@@ -36,6 +37,8 @@ def _read_model(db: DbSession, cv: CV) -> CVRead:
 
 def ensure_queue() -> None:
     """Raise OperationalError when the broker cannot be reached."""
+    if settings.task_always_eager:
+        return
     with celery_app.connection_for_write() as connection:
         connection.ensure_connection(max_retries=1, timeout=2)
 

@@ -31,8 +31,12 @@ ruff, uv.
 ```bash
 uv sync
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
+TASK_ALWAYS_EAGER=true uv run uvicorn app.main:app --reload
 ```
+
+`TASK_ALWAYS_EAGER=true` runs the background jobs inside the request, so you need neither Docker
+nor RabbitMQ; use it for local development only. The first CV upload downloads the embedding
+model (~220 MB) once.
 
 Then open <http://127.0.0.1:8000/docs> for the interactive API docs and
 <http://127.0.0.1:8000/> for the web UI.

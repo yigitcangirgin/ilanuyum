@@ -11,4 +11,5 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_serializer="json",
     accept_content=["json"],
+    task_always_eager=settings.task_always_eager,
 )

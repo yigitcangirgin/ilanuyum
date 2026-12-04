@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import app.routers.me as me_router
 import app.tasks as tasks
 from app.models import CV, Chunk, User
+from app.routers.me import ensure_queue as original_ensure_queue
 from tests.fakes import CV as CV_TEXT
 from tests.fakes import FakeEmbedder, make_pdf
 
@@ -239,3 +240,13 @@ def test_users_only_see_their_own_cv(
     assert client.get("/me/cv", headers=other_auth_headers).status_code == 404
     assert client.delete("/me/cv", headers=other_auth_headers).status_code == 404
     assert client.get("/me/cv", headers=auth_headers).status_code == 200
+
+
+def test_ensure_queue_skips_the_broker_when_eager(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broker_touched(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("broker must not be contacted")
+
+    monkeypatch.setattr(me_router.celery_app, "connection_for_write", broker_touched)
+    monkeypatch.setattr(me_router.settings, "task_always_eager", True)
+
+    original_ensure_queue()
