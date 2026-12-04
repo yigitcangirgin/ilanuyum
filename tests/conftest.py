@@ -1,5 +1,6 @@
 """Shared fixtures: in-memory DB, TestClient, authenticated users, application factory."""
 
+import os
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -20,6 +21,15 @@ from app.worker import celery_app
 PASSWORD = "supersecret1"
 USER_EMAIL = "alice@example.com"
 OTHER_EMAIL = "bob@example.com"
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if os.environ.get("TEST_DATABASE_URL"):
+        return
+    skip_pg = pytest.mark.skip(reason="TEST_DATABASE_URL is not set")
+    for item in items:
+        if "pg" in item.keywords:
+            item.add_marker(skip_pg)
 
 
 @pytest.fixture(autouse=True, scope="session")

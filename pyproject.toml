@@ -18,6 +18,10 @@ dependencies = [
     "httpx>=0.27",
     "celery>=5.4",
     "redis>=5.0",
+    "fastembed>=0.7",
+    "pgvector>=0.4",
+    "pypdf>=5.0",
+    "numpy>=2.0",
 ]
 
 [dependency-groups]
@@ -37,3 +41,4 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["pg: needs a PostgreSQL database with pgvector (TEST_DATABASE_URL)"]

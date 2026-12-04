@@ -16,6 +16,30 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
+  pg:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ilanuyum
+          POSTGRES_PASSWORD: ilanuyum
+          POSTGRES_DB: ilanuyum_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ilanuyum"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://ilanuyum:ilanuyum@localhost:5432/ilanuyum_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run pytest -m pg -q
+
   smoke:
     needs: test
     runs-on: ubuntu-latest

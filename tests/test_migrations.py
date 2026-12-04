@@ -41,6 +41,16 @@ def test_upgrade_downgrade_upgrade(db: tuple[Config, Engine]) -> None:
 
     assert {"status", "error", "cv_text", "updated_at"} <= _columns(engine, "match_analyses")
     assert {"skills", "experience_years", "seniority"} <= _columns(engine, "applications")
+    assert "indexed" in _columns(engine, "applications")
+    assert {"owner_id", "filename", "text", "indexed"} <= _columns(engine, "cvs")
+    assert {"owner_id", "cv_id", "application_id", "position", "embedding"} <= _columns(
+        engine, "chunks"
+    )
+
+    command.downgrade(config, "0003")
+    tables = set(inspect(engine).get_table_names())
+    assert not {"cvs", "chunks"} & tables
+    assert "indexed" not in _columns(engine, "applications")
 
 
 def test_existing_analyses_are_marked_done(db: tuple[Config, Engine]) -> None:
