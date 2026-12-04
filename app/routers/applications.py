@@ -14,6 +14,7 @@ from app.llm import llm_is_configured
 from app.match_status import MatchStatus, transition
 from app.models import CV, Application, ApplicationStatus, Chunk, MatchAnalysis
 from app.schemas import (
+    CV_TEXT_MAX,
     ApplicationCreate,
     ApplicationRead,
     ApplicationUpdate,
@@ -200,7 +201,7 @@ def create_match_analysis(
         if uploaded is None:
             db.rollback()
             raise HTTPException(status_code=422, detail="Upload a CV or send cv_text")
-        cv_text = uploaded.text
+        cv_text = uploaded.text[:CV_TEXT_MAX]
     retry_after = check_rate_limit(get_redis(), user.id, settings.match_rate_limit_per_hour)
     if retry_after is not None:
         db.rollback()

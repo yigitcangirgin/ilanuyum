@@ -16,6 +16,7 @@ from app.config import settings
 from app.llm import AnthropicClient, LLMError, OpenAIClient, build_llm_client
 from app.matching import SYSTEM_PROMPT, analyse_match, parse_match_result
 from app.models import Chunk, MatchAnalysis
+from app.schemas import CV_TEXT_MAX
 
 
 @pytest.fixture
@@ -607,3 +608,20 @@ def test_old_analyses_without_evidence_still_serialize(
     history = client.get(f"/applications/{application['id']}/matches", headers=auth_headers)
 
     assert history.json()[0]["evidence"] == []
+
+
+def test_uploaded_cv_text_is_capped_in_the_prompt(client, auth_headers, make_application, use_llm):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    long_cv = "\n".join(
+        f"Worked on project number {i} using Python and FastAPI." for i in range(700)
+    )
+    files = {"file": ("cv.pdf", make_pdf(long_cv), "application/pdf")}
+    assert client.post("/me/cv", files=files, headers=auth_headers).status_code == 202
+    application = make_application(auth_headers, job_description=PDF_JOB)
+
+    _post(client, auth_headers, application["id"])
+
+    prompt = fake.calls[0][1]
+    cv_part = prompt.split("<cv>\n", 1)[1].split("\n</cv>", 1)[0]
+    assert len(long_cv) > CV_TEXT_MAX
+    assert 0 < len(cv_part) <= CV_TEXT_MAX
