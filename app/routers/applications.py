@@ -12,7 +12,7 @@ from app.config import settings
 from app.deps import CurrentUser, DbSession
 from app.llm import llm_is_configured
 from app.match_status import MatchStatus, transition
-from app.models import Application, ApplicationStatus, Chunk, MatchAnalysis
+from app.models import CV, Application, ApplicationStatus, Chunk, MatchAnalysis
 from app.schemas import (
     ApplicationCreate,
     ApplicationRead,
@@ -173,7 +173,7 @@ def delete_application(application_id: int, db: DbSession, user: CurrentUser) ->
     response_model=MatchRead,
     status_code=status.HTTP_202_ACCEPTED,
     responses={
-        422: {"description": "No job description on the application or in the request"},
+        422: {"description": "No job description, or neither an uploaded CV nor cv_text"},
         429: {"description": "Hourly match analysis limit reached"},
         503: {"description": "No LLM API key configured, or the job queue is unavailable"},
     },
@@ -194,6 +194,13 @@ def create_match_analysis(
             status_code=422,
             detail="Add a job_description to the application or send one in the request",
         )
+    cv_text = payload.cv_text
+    if cv_text is None:
+        uploaded = db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+        if uploaded is None:
+            db.rollback()
+            raise HTTPException(status_code=422, detail="Upload a CV or send cv_text")
+        cv_text = uploaded.text
     retry_after = check_rate_limit(get_redis(), user.id, settings.match_rate_limit_per_hour)
     if retry_after is not None:
         db.rollback()
@@ -205,7 +212,7 @@ def create_match_analysis(
 
     analysis = MatchAnalysis(
         application_id=application.id,
-        cv_text=payload.cv_text,
+        cv_text=cv_text,
         model=settings.resolved_llm_model,
     )
     db.add(analysis)

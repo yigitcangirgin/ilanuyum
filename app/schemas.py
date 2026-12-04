@@ -144,9 +144,12 @@ SuggestionList = Annotated[
 class MatchRequest(BaseModel):
     """Body for POST /applications/{id}/match."""
 
-    cv_text: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=50, max_length=CV_TEXT_MAX)
-    ]
+    cv_text: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=50, max_length=CV_TEXT_MAX)
+        ]
+        | None
+    ) = None
     job_description: (
         Annotated[
             str,
@@ -156,12 +159,19 @@ class MatchRequest(BaseModel):
     ) = None
 
 
+class EvidenceItem(BaseModel):
+    skill: str
+    chunk_id: str
+    text: str
+
+
 class MatchResult(BaseModel):
     score: int = Field(ge=0, le=100)
     summary: str = Field(min_length=1, max_length=1000)
     matched_skills: SkillList = Field(default_factory=list)
     missing_skills: SkillList = Field(default_factory=list)
     suggestions: SuggestionList = Field(default_factory=list)
+    evidence: list[EvidenceItem] = Field(default_factory=list)
 
 
 class MatchRead(BaseModel):
@@ -175,6 +185,9 @@ class MatchRead(BaseModel):
     matched_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
+    evidence: Annotated[list[EvidenceItem], BeforeValidator(lambda v: v or [])] = Field(
+        default_factory=list
+    )
     error: str | None = None
     model: str
     created_at: datetime

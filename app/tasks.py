@@ -4,7 +4,7 @@ import logging
 
 from celery import Task
 from celery.exceptions import Retry
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.cache import get_redis, invalidate_user
@@ -13,7 +13,7 @@ from app.database import SessionLocal
 from app.embeddings import build_embedder
 from app.llm import LLMError, build_llm_client
 from app.match_status import MatchStatus, transition
-from app.matching import analyse_match
+from app.matching import analyse_match, select_relevant
 from app.models import CV, Application, Chunk, MatchAnalysis
 from app.skills import extract
 from app.worker import celery_app
@@ -57,6 +57,26 @@ def run_match_analysis(self: Task, analysis_id: int) -> None:
         _fail_by_id(analysis_id, f"Unexpected error: {type(exc).__name__}")
 
 
+def _prompt_chunks(db: Session, application: Application) -> tuple[list[Chunk], list[Chunk]]:
+    """Most relevant posting and CV chunks of the application owner, or none if not indexed."""
+    cv = db.scalars(select(CV).where(CV.owner_id == application.owner_id)).first()
+    if cv is None or not cv.indexed or not application.indexed:
+        return [], []
+    posting = db.scalars(
+        select(Chunk)
+        .where(Chunk.application_id == application.id, Chunk.owner_id == application.owner_id)
+        .order_by(Chunk.position)
+    ).all()
+    own_cv = db.scalars(
+        select(Chunk)
+        .where(Chunk.cv_id == cv.id, Chunk.owner_id == application.owner_id)
+        .order_by(Chunk.position)
+    ).all()
+    if not posting or not own_cv:
+        return [], []
+    return select_relevant(posting, own_cv)
+
+
 def _run_match_analysis(self: Task, analysis_id: int) -> None:
     with session_factory() as db:
         analysis = db.get(MatchAnalysis, analysis_id)
@@ -75,6 +95,7 @@ def _run_match_analysis(self: Task, analysis_id: int) -> None:
             return
 
         application = analysis.application
+        posting_chunks, cv_chunks = _prompt_chunks(db, application)
         try:
             result = analyse_match(
                 llm,
@@ -82,6 +103,8 @@ def _run_match_analysis(self: Task, analysis_id: int) -> None:
                 application.job_description or "",
                 application.position,
                 application.company,
+                posting_chunks,
+                cv_chunks,
             )
         except LLMError as exc:
             if self.request.retries < self.max_retries:
@@ -91,7 +114,7 @@ def _run_match_analysis(self: Task, analysis_id: int) -> None:
         finally:
             llm.close()
 
-        for field, value in result.model_dump().items():
+        for field, value in result.model_dump(mode="json").items():
             setattr(analysis, field, value)
         analysis.model = llm.model
         analysis.status = transition(MatchStatus.RUNNING, MatchStatus.DONE).value

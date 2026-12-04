@@ -28,6 +28,14 @@ def _unit(rows: np.ndarray) -> np.ndarray:
     return rows / norms
 
 
+def best_similarities(rows: list[list[float]], others: list[list[float]]) -> list[float]:
+    """For each row, its highest cosine similarity to any of the other vectors."""
+    if not rows or not others:
+        return [0.0] * len(rows)
+    sims = _unit(np.array(rows, dtype=float)) @ _unit(np.array(others, dtype=float)).T
+    return [float(v) for v in sims.max(axis=1)]
+
+
 def coverage(
     requirements: list[tuple[str, list[float]]],
     cv: list[tuple[str, list[float]]],

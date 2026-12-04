@@ -47,6 +47,11 @@ def test_upgrade_downgrade_upgrade(db: tuple[Config, Engine]) -> None:
         engine, "chunks"
     )
 
+    assert "evidence" in _columns(engine, "match_analyses")
+
+    command.downgrade(config, "0004")
+    assert "evidence" not in _columns(engine, "match_analyses")
+
     command.downgrade(config, "0003")
     tables = set(inspect(engine).get_table_names())
     assert not {"cvs", "chunks"} & tables
