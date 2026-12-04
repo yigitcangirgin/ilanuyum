@@ -5,14 +5,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from kombu.exceptions import OperationalError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
 from app.cache import cached_json, check_rate_limit, get_redis, invalidate_user
 from app.config import settings
 from app.deps import CurrentUser, DbSession
 from app.llm import llm_is_configured
 from app.match_status import MatchStatus, transition
-from app.models import Application, ApplicationStatus, MatchAnalysis
+from app.models import Application, ApplicationStatus, Chunk, MatchAnalysis
 from app.schemas import (
     ApplicationCreate,
     ApplicationRead,
@@ -36,7 +36,10 @@ def _to_columns(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def _queue_posting_jobs(application_id: int) -> None:
+def _queue_posting_jobs(db: DbSession, application_id: int) -> None:
+    db.execute(delete(Chunk).where(Chunk.application_id == application_id))
+    db.execute(update(Application).where(Application.id == application_id).values(indexed=False))
+    db.commit()
     try:
         extract_application_skills.delay(application_id)
     except OperationalError:
@@ -116,7 +119,7 @@ def create_application(payload: ApplicationCreate, db: DbSession, user: CurrentU
     db.commit()
     invalidate_user(get_redis(), user.id)
     if application.job_description:
-        _queue_posting_jobs(application.id)
+        _queue_posting_jobs(db, application.id)
     db.refresh(application)
     return application
 
@@ -135,7 +138,7 @@ def replace_application(
         setattr(application, field, value)
     db.commit()
     invalidate_user(get_redis(), user.id)
-    _queue_posting_jobs(application.id)
+    _queue_posting_jobs(db, application.id)
     db.refresh(application)
     return application
 
@@ -151,7 +154,7 @@ def update_application(
     db.commit()
     invalidate_user(get_redis(), user.id)
     if "job_description" in changes:
-        _queue_posting_jobs(application.id)
+        _queue_posting_jobs(db, application.id)
     db.refresh(application)
     return application
 
@@ -208,7 +211,7 @@ def create_match_analysis(
     db.add(analysis)
     db.commit()
     if payload.job_description is not None:
-        _queue_posting_jobs(application.id)
+        _queue_posting_jobs(db, application.id)
 
     try:
         run_match_analysis.delay(analysis.id)
