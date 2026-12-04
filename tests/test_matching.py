@@ -497,6 +497,21 @@ def test_prompt_without_indexed_cv_has_no_chunk_blocks(
     assert "[C" not in fake.calls[0][1]
 
 
+def test_pasted_cv_text_skips_uploaded_cv_chunks(client, auth_headers, make_application, use_llm):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    _upload_cv(client, auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+
+    response = _post(client, auth_headers, application["id"], cv_text=CV)
+
+    assert response.status_code == 202, response.text
+    prompt = fake.calls[0][1]
+    assert "<cv_chunks>" not in prompt
+    assert "<posting_chunks>" not in prompt
+    body = _get(client, auth_headers, application["id"], response.json()["id"]).json()
+    assert body["evidence"] == []
+
+
 def test_prompt_keeps_only_the_eight_most_relevant_chunks(
     client, auth_headers, make_application, use_llm, session_maker
 ):

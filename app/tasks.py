@@ -15,6 +15,7 @@ from app.llm import LLMError, build_llm_client
 from app.match_status import MatchStatus, transition
 from app.matching import analyse_match, select_relevant
 from app.models import CV, Application, Chunk, MatchAnalysis
+from app.schemas import CV_TEXT_MAX
 from app.skills import extract
 from app.worker import celery_app
 
@@ -57,10 +58,14 @@ def run_match_analysis(self: Task, analysis_id: int) -> None:
         _fail_by_id(analysis_id, f"Unexpected error: {type(exc).__name__}")
 
 
-def _prompt_chunks(db: Session, application: Application) -> tuple[list[Chunk], list[Chunk]]:
-    """Most relevant posting and CV chunks of the application owner, or none if not indexed."""
+def _prompt_chunks(
+    db: Session, application: Application, cv_text: str
+) -> tuple[list[Chunk], list[Chunk]]:
+    """Relevant posting and CV chunks, only when the analysed CV is the indexed upload."""
     cv = db.scalars(select(CV).where(CV.owner_id == application.owner_id)).first()
     if cv is None or not cv.indexed or not application.indexed:
+        return [], []
+    if cv_text != cv.text[:CV_TEXT_MAX]:
         return [], []
     posting = db.scalars(
         select(Chunk)
@@ -95,7 +100,7 @@ def _run_match_analysis(self: Task, analysis_id: int) -> None:
             return
 
         application = analysis.application
-        posting_chunks, cv_chunks = _prompt_chunks(db, application)
+        posting_chunks, cv_chunks = _prompt_chunks(db, application, analysis.cv_text or "")
         try:
             result = analyse_match(
                 llm,
