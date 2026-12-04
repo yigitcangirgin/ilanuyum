@@ -186,3 +186,24 @@ class CVRead(BaseModel):
     indexed: bool
     chunk_count: int
     created_at: datetime
+
+
+class EvidenceRead(BaseModel):
+    requirement: str
+    cv_text: str
+    similarity: float
+
+
+class RankedApplication(BaseModel):
+    application_id: int
+    company: str
+    position: str
+    score: int
+    covered: int
+    total: int
+    evidence: list[EvidenceRead]
+
+
+class RankingRead(BaseModel):
+    items: list[RankedApplication]
+    not_indexed: list[int]
