@@ -68,3 +68,7 @@ def test_chunks_keep_document_order():
 def test_empty_text_has_no_chunks():
     assert split_into_chunks("") == []
     assert split_into_chunks("  \n \n") == []
+
+
+def test_inline_separators_keep_the_line():
+    assert split_into_chunks("Python · SQL · Docker · AWS") == ["Python · SQL · Docker · AWS"]
