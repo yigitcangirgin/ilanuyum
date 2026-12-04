@@ -143,3 +143,29 @@ def test_other_users_cv_and_postings_are_never_used(
 
 def test_matches_require_auth(client: TestClient) -> None:
     assert client.get("/me/matches").status_code == 401
+
+
+def test_evidence_flags_gaps_and_is_capped_at_five(
+    client: TestClient, auth_headers: Headers, make_application: MakeApplication
+) -> None:
+    upload_cv(client, auth_headers)
+    posting = "\n".join(
+        [
+            "Python backend developer with five years of experience.",
+            "Built REST APIs with FastAPI and SQLAlchemy on PostgreSQL.",
+            "Senior Java engineer for Spring Boot microservices.",
+            "Hands-on Kafka and Hibernate expertise required.",
+            "Experience with Kubernetes cluster operations and Helm charts.",
+            "Strong background in machine learning and statistics.",
+            "Fluent in Mandarin and Portuguese for customer calls.",
+        ]
+    )
+    make_application(auth_headers, job_description=posting)
+
+    item = client.get("/me/matches", headers=auth_headers).json()["items"][0]
+
+    assert item["total"] >= 6
+    assert len(item["evidence"]) == 5
+    assert sum(e["covered"] for e in item["evidence"]) == min(item["covered"], 5)
+    flags = [e["covered"] for e in item["evidence"]]
+    assert flags == sorted(flags, reverse=True)

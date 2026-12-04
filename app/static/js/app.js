@@ -292,11 +292,16 @@ async function loadCv() {
 function renderEvidence(item) {
   const list = el("ul", "evidence");
   for (const ev of item.evidence.slice(0, EVIDENCE_SHOWN)) {
-    const li = el("li");
+    const li = el("li", ev.covered ? "evidence-covered" : "evidence-gap");
     li.appendChild(el("span", "evidence-req", ev.requirement));
-    li.appendChild(el("span", "evidence-link", "↔"));
-    li.appendChild(el("span", "evidence-cv", ev.cv_text));
-    list.appendChild(li);
+    if (ev.covered) {
+      li.appendChild(el("span", "evidence-link", "↔"));
+      li.appendChild(el("span", "evidence-cv", ev.cv_text));
+    } else {
+      li.appendChild(el("span", "evidence-link", "·"));
+      li.appendChild(el("span", "evidence-missing", "Not found in your CV"));
+    }
+        list.appendChild(li);
   }
   return list;
 }

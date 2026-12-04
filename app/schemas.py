@@ -205,6 +205,7 @@ class EvidenceRead(BaseModel):
     requirement: str
     cv_text: str
     similarity: float
+    covered: bool
 
 
 class RankedApplication(BaseModel):

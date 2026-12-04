@@ -12,6 +12,7 @@ class Evidence:
     requirement: str
     cv_text: str
     similarity: float
+    covered: bool
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,12 @@ def coverage(
     best = sims.argmax(axis=1)
     best_sim = sims.max(axis=1)
     evidence = [
-        Evidence(requirements[i][0], cv[int(best[i])][0], float(best_sim[i]))
+        Evidence(
+            requirements[i][0],
+            cv[int(best[i])][0],
+            float(best_sim[i]),
+            bool(best_sim[i] >= threshold),
+        )
         for i in range(len(requirements))
     ]
     evidence.sort(key=lambda e: e.similarity, reverse=True)

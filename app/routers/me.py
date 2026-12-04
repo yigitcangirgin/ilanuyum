@@ -180,6 +180,7 @@ def ranked_matches(
                         requirement=item.requirement,
                         cv_text=item.cv_text,
                         similarity=round(item.similarity, 2),
+                        covered=item.covered,
                     )
                     for item in result.evidence[:EVIDENCE_LIMIT]
                 ],

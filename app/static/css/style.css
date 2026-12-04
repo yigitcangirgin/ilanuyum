@@ -206,4 +206,7 @@ td.skills .tags { gap: 4px; }
 .evidence li { overflow-wrap: anywhere; }
 .evidence-req { font-weight: 600; }
 .evidence-link { color: var(--muted); margin: 0 6px; }
+.evidence-gap { border-left: 3px solid var(--danger); padding-left: 8px; }
+.evidence-covered { border-left: 3px solid var(--accent); padding-left: 8px; }
+.evidence-missing { color: var(--danger); font-style: italic; }
 

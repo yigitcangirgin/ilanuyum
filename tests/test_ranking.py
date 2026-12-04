@@ -1,4 +1,4 @@
-from app.ranking import COVER_THRESHOLD, Coverage, coverage
+from app.ranking import COVER_THRESHOLD, Coverage, best_similarities, coverage
 
 
 def test_identical_vectors_cover_everything():
@@ -52,3 +52,17 @@ def test_empty_cv_or_posting():
 
 def test_threshold_default_is_exposed():
     assert COVER_THRESHOLD == 0.55
+
+
+def test_evidence_marks_covered_at_the_threshold_boundary():
+    req = [("r", [0.6, 0.8])]
+    cv = [("c", [1.0, 0.0])]
+    sim = best_similarities([v for _, v in req], [v for _, v in cv])[0]
+
+    at = coverage(req, cv, threshold=sim)
+    below = coverage(req, cv, threshold=sim + 1e-9)
+
+    assert at.evidence[0].covered is True
+    assert below.evidence[0].covered is False
+    assert at.covered == 1
+    assert below.covered == 0
