@@ -283,7 +283,9 @@ async function loadCv() {
   try {
     const cv = await fetchCv();
     renderCv(cv);
-    if (cv && !cv.indexed) pollCv();
+    if (cv && !cv.indexed) {
+      pollCv().catch((ex) => showError($("cv-error"), ex.message));
+    }
   } catch (ex) {
     showError($("cv-error"), ex.message);
   }
@@ -301,7 +303,7 @@ function renderEvidence(item) {
       li.appendChild(el("span", "evidence-link", "·"));
       li.appendChild(el("span", "evidence-missing", "Not found in your CV"));
     }
-        list.appendChild(li);
+    list.appendChild(li);
   }
   return list;
 }
@@ -435,6 +437,10 @@ function renderMatch(match) {
   $("match-matched").replaceChildren(...tagList(match.matched_skills, "tag-matched").children);
   $("match-missing").replaceChildren(...tagList(match.missing_skills, "tag-missing").children);
   $("match-suggestions").replaceChildren(...match.suggestions.map((s) => el("li", "", s)));
+  $("match-evidence").replaceChildren(
+    ...(match.evidence || []).map((ev) => el("li", "", `${ev.skill} — ${ev.text}`)),
+  );
+  $("match-evidence-block").hidden = !(match.evidence && match.evidence.length);
   $("match-result").hidden = false;
 }
 
