@@ -17,6 +17,7 @@ import app.tasks as tasks
 from app.database import Base, get_db
 from app.main import app
 from app.worker import celery_app
+from tests.fakes import FakeEmbedder
 
 PASSWORD = "supersecret1"
 USER_EMAIL = "alice@example.com"
@@ -42,6 +43,13 @@ def celery_eager() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def fake_redis(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cache, "_client", fakeredis.FakeRedis(decode_responses=True))
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
+    embedder = FakeEmbedder()
+    monkeypatch.setattr(tasks, "embedder_factory", lambda: embedder)
+    return embedder
 
 
 @pytest.fixture

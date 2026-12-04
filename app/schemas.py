@@ -178,3 +178,11 @@ class MatchRead(BaseModel):
     error: str | None = None
     model: str
     created_at: datetime
+
+
+class CVRead(BaseModel):
+    id: int
+    filename: str
+    indexed: bool
+    chunk_count: int
+    created_at: datetime

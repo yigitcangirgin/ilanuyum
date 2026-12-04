@@ -4,19 +4,23 @@ import logging
 
 from celery import Task
 from celery.exceptions import Retry
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.cache import get_redis, invalidate_user
+from app.chunking import split_into_chunks
 from app.database import SessionLocal
+from app.embeddings import build_embedder
 from app.llm import LLMError, build_llm_client
 from app.match_status import MatchStatus, transition
 from app.matching import analyse_match
-from app.models import Application, MatchAnalysis
+from app.models import CV, Application, Chunk, MatchAnalysis
 from app.skills import extract
 from app.worker import celery_app
 
 session_factory = SessionLocal
 llm_factory = build_llm_client
+embedder_factory = build_embedder
 
 ERROR_MAX = 500
 MATCH_TIME_LIMIT = 120
@@ -113,3 +117,26 @@ def extract_application_skills(application_id: int) -> None:
             application.seniority = None
         db.commit()
         invalidate_user(get_redis(), application.owner_id)
+
+
+@celery_app.task
+def index_cv(cv_id: int) -> None:
+    with session_factory() as db:
+        cv = db.get(CV, cv_id)
+        if cv is None:
+            return
+        owner_id, text = cv.owner_id, cv.text
+        pieces = split_into_chunks(text)
+        vectors = embedder_factory().embed(pieces) if pieces else []
+
+        db.expire_all()
+        current = db.get(CV, cv_id)
+        if current is None:
+            return
+        db.execute(delete(Chunk).where(Chunk.cv_id == cv_id))
+        db.add_all(
+            Chunk(owner_id=owner_id, cv_id=cv_id, position=position, text=piece, embedding=vector)
+            for position, (piece, vector) in enumerate(zip(pieces, vectors, strict=True))
+        )
+        current.indexed = True
+        db.commit()

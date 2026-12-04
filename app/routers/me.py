@@ -1,0 +1,99 @@
+"""Endpoints for the current user's CV."""
+
+from pathlib import PurePath
+from typing import Annotated
+
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
+from kombu.exceptions import OperationalError
+from sqlalchemy import delete, func, select
+
+from app.cv_text import CVTextError, pdf_to_text
+from app.deps import CurrentUser, DbSession
+from app.models import CV, Chunk
+from app.schemas import CVRead
+from app.tasks import index_cv
+
+router = APIRouter(prefix="/me", tags=["me"])
+
+CV_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _read_model(db: DbSession, cv: CV) -> CVRead:
+    count = db.scalar(select(func.count()).select_from(Chunk).where(Chunk.cv_id == cv.id)) or 0
+    return CVRead(
+        id=cv.id,
+        filename=cv.filename,
+        indexed=cv.indexed,
+        chunk_count=count,
+        created_at=cv.created_at,
+    )
+
+
+def _get_cv(db: DbSession, user: CurrentUser) -> CV:
+    cv = db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+    if cv is None:
+        raise HTTPException(status_code=404, detail="CV not found")
+    return cv
+
+
+def _delete_cv(db: DbSession, cv: CV) -> None:
+    db.execute(delete(Chunk).where(Chunk.cv_id == cv.id))
+    db.delete(cv)
+    db.flush()
+
+
+@router.post(
+    "/cv",
+    response_model=CVRead,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        413: {"description": "File larger than 2 MB"},
+        415: {"description": "Not a PDF"},
+        422: {"description": "The PDF is unreadable or has no text"},
+        503: {"description": "The job queue is unavailable"},
+    },
+)
+def upload_cv(db: DbSession, user: CurrentUser, file: Annotated[UploadFile, File()]) -> CVRead:
+    if file.content_type != "application/pdf":
+        raise HTTPException(status_code=415, detail="Only PDF files are accepted")
+    data = file.file.read(CV_MAX_BYTES + 1)
+    if len(data) > CV_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="The file is larger than 2 MB")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=415, detail="Only PDF files are accepted")
+    try:
+        text = pdf_to_text(data)
+    except CVTextError as exc:
+        raise HTTPException(status_code=422, detail="Could not read the PDF") from exc
+    if not text:
+        raise HTTPException(status_code=422, detail="No text found in the PDF (scanned image?)")
+
+    existing = db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+    if existing is not None:
+        _delete_cv(db, existing)
+    filename = PurePath((file.filename or "cv.pdf").replace("\\", "/")).name[:255] or "cv.pdf"
+    cv = CV(owner_id=user.id, filename=filename, text=text, indexed=False)
+    db.add(cv)
+    db.commit()
+
+    try:
+        index_cv.delay(cv.id)
+    except OperationalError as exc:
+        db.delete(cv)
+        db.commit()
+        raise HTTPException(status_code=503, detail="Queue unavailable") from exc
+
+    db.refresh(cv)
+    return _read_model(db, cv)
+
+
+@router.get("/cv", response_model=CVRead)
+def get_cv(db: DbSession, user: CurrentUser) -> CVRead:
+    return _read_model(db, _get_cv(db, user))
+
+
+@router.delete("/cv", status_code=status.HTTP_204_NO_CONTENT)
+def delete_cv(db: DbSession, user: CurrentUser) -> Response:
+    _delete_cv(db, _get_cv(db, user))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
