@@ -1,0 +1,54 @@
+from app.ranking import COVER_THRESHOLD, Coverage, coverage
+
+
+def test_identical_vectors_cover_everything():
+    vecs = [("a", [1.0, 0.0]), ("b", [0.0, 1.0])]
+    result = coverage(vecs, vecs)
+    assert result.score == 100
+    assert result.covered == result.total == 2
+
+
+def test_orthogonal_vectors_cover_nothing():
+    result = coverage([("r", [1.0, 0.0])], [("c", [0.0, 1.0])])
+    assert result.score == 0
+    assert result.covered == 0
+    assert result.total == 1
+
+
+def test_score_is_share_of_covered_requirements():
+    cv = [("c", [1.0, 0.0, 0.0, 0.0])]
+    reqs = [
+        ("r1", [1.0, 0.0, 0.0, 0.0]),
+        ("r2", [1.0, 0.0, 0.0, 0.0]),
+        ("r3", [0.9, 0.1, 0.0, 0.0]),
+        ("r4", [0.0, 1.0, 0.0, 0.0]),
+    ]
+    result = coverage(reqs, cv)
+    assert result.covered == 3
+    assert result.total == 4
+    assert result.score == 75
+
+
+def test_evidence_pairs_each_requirement_with_its_closest_cv_chunk():
+    reqs = [("r0", [1.0, 0.0, 0.0]), ("r1", [0.0, 1.0, 0.0]), ("r2", [0.0, 0.0, 1.0])]
+    cv = [("c2", [0.0, 0.1, 1.0]), ("c0", [1.0, 0.1, 0.0]), ("c1", [0.1, 1.0, 0.0])]
+    result = coverage(reqs, cv)
+    pairs = {e.requirement: e.cv_text for e in result.evidence}
+    assert pairs == {"r0": "c0", "r1": "c1", "r2": "c2"}
+
+
+def test_evidence_is_sorted_by_similarity():
+    reqs = [("weak", [0.5, 0.5]), ("strong", [1.0, 0.0]), ("mid", [0.8, 0.2])]
+    result = coverage(reqs, [("c", [1.0, 0.0])])
+    sims = [e.similarity for e in result.evidence]
+    assert sims == sorted(sims, reverse=True)
+    assert [e.requirement for e in result.evidence] == ["strong", "mid", "weak"]
+
+
+def test_empty_cv_or_posting():
+    assert coverage([("r", [1.0])], []) == Coverage(0, 0, 1, [])
+    assert coverage([], [("c", [1.0])]) == Coverage(0, 0, 0, [])
+
+
+def test_threshold_default_is_exposed():
+    assert COVER_THRESHOLD == 0.55

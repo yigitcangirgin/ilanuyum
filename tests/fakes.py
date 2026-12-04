@@ -1,5 +1,9 @@
 """Test doubles shared by several test modules."""
 
+import hashlib
+import math
+
+from app.embeddings import EMBEDDING_DIM
 from app.llm import LLMError
 
 CV = "Python backend developer. FastAPI, SQLAlchemy, PostgreSQL, Docker, pytest, JWT auth. " * 2
@@ -32,3 +36,20 @@ class FakeLLM:
 
     def close(self) -> None:
         self.closed = True
+
+
+class FakeEmbedder:
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        return [self._vector(text) for text in texts]
+
+    @staticmethod
+    def _vector(text: str) -> list[float]:
+        vec = [0.0] * EMBEDDING_DIM
+        for word in text.lower().split():
+            vec[int(hashlib.md5(word.encode()).hexdigest(), 16) % EMBEDDING_DIM] += 1.0
+        norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+        return [x / norm for x in vec]
