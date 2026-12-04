@@ -35,6 +35,14 @@ uv run alembic upgrade head
 TASK_ALWAYS_EAGER=true uv run uvicorn app.main:app --reload
 ```
 
+On Windows PowerShell:
+
+```powershell
+uv sync
+uv run alembic upgrade head
+$env:TASK_ALWAYS_EAGER="true"; uv run uvicorn app.main:app --reload
+```
+
 `TASK_ALWAYS_EAGER=true` runs the background jobs inside the request, so you need neither Docker
 nor RabbitMQ; use it for local development only. The first CV upload downloads the embedding
 model (~220 MB) once.
@@ -198,8 +206,13 @@ app/
   worker.py          Celery app
   tasks.py           background jobs
   skills.py          rule-based skill, experience and seniority extraction
+  chunking.py        splits CVs and postings into sentences
+  embeddings.py      local embedding model
+  ranking.py         requirement coverage score
+  cv_text.py         PDF to text
+  types.py           custom column types
   cache.py           Redis cache and rate limit
-  routers/           health, auth, applications, pages
+  routers/           health, auth, applications, me, pages
   templates/         Jinja2 pages
   static/            CSS and JS
 alembic/             migrations
