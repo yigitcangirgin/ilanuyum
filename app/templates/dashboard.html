@@ -90,6 +90,30 @@
   <p id="empty-msg" class="empty" hidden>No applications yet. Add your first one above.</p>
 </section>
 
+<section class="card" aria-labelledby="cv-title">
+  <h2 id="cv-title">Your CV</h2>
+  <form id="cv-form" class="cv-form" novalidate>
+    <div class="field">
+      <label for="cv-file">Upload a PDF (max 2 MB)</label>
+      <input id="cv-file" name="file" type="file" accept="application/pdf,.pdf">
+    </div>
+    <button class="btn btn-primary" type="submit">Upload</button>
+  </form>
+  <p class="form-error" id="cv-error" role="alert" hidden></p>
+  <div class="cv-row">
+    <p id="cv-status" class="cv-status" role="status" aria-live="polite">No CV uploaded yet.</p>
+    <button id="cv-delete" class="btn btn-danger" type="button" hidden>Delete CV</button>
+  </div>
+  <span class="hint">The text of your CV is stored so postings can be matched against it. Deleting the CV removes the text and its embeddings.</span>
+</section>
+
+<section class="card" aria-labelledby="ranking-title">
+  <h2 id="ranking-title">Best matches</h2>
+  <ol id="ranking" class="ranking"></ol>
+  <p id="ranking-empty" class="empty">Upload a CV to rank your job postings.</p>
+  <p id="ranking-pending" class="hint" hidden></p>
+</section>
+
 <section class="card" aria-labelledby="match-title">
   <h2 id="match-title">Match analysis</h2>
   <form id="match-form" novalidate>
@@ -98,9 +122,9 @@
       <select id="m-application" name="application" required></select>
     </div>
     <div class="field">
-      <label for="m-cv">Your CV (plain text)</label>
-      <textarea id="m-cv" name="cv_text" rows="6" maxlength="20000" required></textarea>
-      <span class="hint">The CV is only kept until the analysis finishes.</span>
+      <label for="m-cv">Your CV (plain text, optional)</label>
+      <textarea id="m-cv" name="cv_text" rows="6" maxlength="20000" placeholder="Leave empty to use your uploaded CV"></textarea>
+      <span class="hint">Leave empty to use your uploaded CV. Pasted text is only kept until the analysis finishes.</span>
     </div>
     <p class="form-error" id="match-error" role="alert" hidden></p>
     <button class="btn btn-primary" type="submit">Analyze</button>
