@@ -15,7 +15,7 @@ COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./
 
-RUN useradd --create-home --uid 1000 appuser && chown -R appuser:appuser /app
+RUN useradd --create-home --uid 1000 appuser && mkdir /models && chown -R appuser:appuser /app /models
 USER appuser
 
 EXPOSE 8000
