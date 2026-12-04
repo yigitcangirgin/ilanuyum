@@ -6,12 +6,14 @@ from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
 from kombu.exceptions import OperationalError
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.cv_text import CVTextError, pdf_to_text
 from app.deps import CurrentUser, DbSession
 from app.models import CV, Chunk
 from app.schemas import CVRead
 from app.tasks import index_cv
+from app.worker import celery_app
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -29,8 +31,18 @@ def _read_model(db: DbSession, cv: CV) -> CVRead:
     )
 
 
+def ensure_queue() -> None:
+    """Raise OperationalError when the broker cannot be reached."""
+    with celery_app.connection_for_write() as connection:
+        connection.ensure_connection(max_retries=1, timeout=2)
+
+
+def _current_cv(db: DbSession, user: CurrentUser) -> CV | None:
+    return db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+
+
 def _get_cv(db: DbSession, user: CurrentUser) -> CV:
-    cv = db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+    cv = _current_cv(db, user)
     if cv is None:
         raise HTTPException(status_code=404, detail="CV not found")
     return cv
@@ -50,6 +62,7 @@ def _delete_cv(db: DbSession, cv: CV) -> None:
         413: {"description": "File larger than 2 MB"},
         415: {"description": "Not a PDF"},
         422: {"description": "The PDF is unreadable or has no text"},
+        409: {"description": "Another upload by the same user is in progress"},
         503: {"description": "The job queue is unavailable"},
     },
 )
@@ -68,13 +81,24 @@ def upload_cv(db: DbSession, user: CurrentUser, file: Annotated[UploadFile, File
     if not text:
         raise HTTPException(status_code=422, detail="No text found in the PDF (scanned image?)")
 
-    existing = db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+    try:
+        ensure_queue()
+    except OperationalError as exc:
+        raise HTTPException(status_code=503, detail="Queue unavailable") from exc
+
+    existing = _current_cv(db, user)
     if existing is not None:
         _delete_cv(db, existing)
     filename = PurePath((file.filename or "cv.pdf").replace("\\", "/")).name[:255] or "cv.pdf"
     cv = CV(owner_id=user.id, filename=filename, text=text, indexed=False)
     db.add(cv)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Another CV upload is in progress, try again"
+        ) from exc
 
     try:
         index_cv.delay(cv.id)

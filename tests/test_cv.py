@@ -8,8 +8,9 @@ from kombu.exceptions import OperationalError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+import app.routers.me as me_router
 import app.tasks as tasks
-from app.models import CV, Chunk
+from app.models import CV, Chunk, User
 from tests.fakes import CV as CV_TEXT
 from tests.fakes import FakeEmbedder, make_pdf
 
@@ -136,10 +137,58 @@ def test_queue_down_returns_503_and_stores_nothing(
         raise OperationalError("connection refused")
 
     monkeypatch.setattr(tasks.index_cv, "delay", broker_down)
+    monkeypatch.setattr(me_router, "ensure_queue", broker_down)
 
     assert upload(client, auth_headers).status_code == 503
     assert count(session_maker, CV) == 0
     assert count(session_maker, Chunk) == 0
+
+
+def test_queue_down_keeps_the_previous_cv(
+    client: TestClient,
+    auth_headers: Headers,
+    session_maker: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broker_down(*args: Any, **kwargs: Any) -> None:
+        raise OperationalError("connection refused")
+
+    upload(client, auth_headers)
+    before = client.get("/me/cv", headers=auth_headers).json()
+    chunks_before = count(session_maker, Chunk)
+    monkeypatch.setattr(tasks.index_cv, "delay", broker_down)
+    monkeypatch.setattr(me_router, "ensure_queue", broker_down)
+
+    assert upload(client, auth_headers, make_pdf("Other CV text here.")).status_code == 503
+
+    after = client.get("/me/cv", headers=auth_headers).json()
+    assert after == before
+    assert after["indexed"] is True
+    assert count(session_maker, Chunk) == chunks_before > 0
+
+
+def test_concurrent_upload_returns_409(
+    client: TestClient,
+    auth_headers: Headers,
+    session_maker: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = me_router._current_cv
+
+    def lookup_then_race(db: Any, user: Any) -> Any:
+        found = real(db, user)
+        with session_maker() as other:
+            other.add(CV(owner_id=user.id, filename="race.pdf", text="x", indexed=False))
+            other.commit()
+        return found
+
+    monkeypatch.setattr(me_router, "_current_cv", lookup_then_race)
+
+    response = upload(client, auth_headers)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Another CV upload is in progress, try again"
+    assert count(session_maker, CV) == 1
 
 
 def test_index_cv_ignores_deleted_cv(client: TestClient, fake_embedder: FakeEmbedder) -> None:
@@ -155,7 +204,7 @@ def test_index_cv_does_not_write_chunks_for_a_cv_deleted_mid_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with session_maker() as db:
-        user_id = db.scalar(select(CV.owner_id)) or 1
+        user_id = db.scalar(select(User.id))
         cv = CV(owner_id=user_id, filename="cv.pdf", text=CV_TEXT, indexed=False)
         db.add(cv)
         db.commit()
