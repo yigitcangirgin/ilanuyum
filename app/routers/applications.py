@@ -22,7 +22,7 @@ from app.schemas import (
     SkillCount,
     StatsRead,
 )
-from app.tasks import extract_application_skills, run_match_analysis
+from app.tasks import extract_application_skills, index_application, run_match_analysis
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -36,11 +36,15 @@ def _to_columns(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def _queue_skill_extraction(application_id: int) -> None:
+def _queue_posting_jobs(application_id: int) -> None:
     try:
         extract_application_skills.delay(application_id)
     except OperationalError:
         extract_application_skills(application_id)
+    try:
+        index_application.delay(application_id)
+    except OperationalError:
+        pass
 
 
 def _get_owned(db: DbSession, user: CurrentUser, application_id: int) -> Application:
@@ -112,7 +116,7 @@ def create_application(payload: ApplicationCreate, db: DbSession, user: CurrentU
     db.commit()
     invalidate_user(get_redis(), user.id)
     if application.job_description:
-        _queue_skill_extraction(application.id)
+        _queue_posting_jobs(application.id)
     db.refresh(application)
     return application
 
@@ -131,7 +135,7 @@ def replace_application(
         setattr(application, field, value)
     db.commit()
     invalidate_user(get_redis(), user.id)
-    _queue_skill_extraction(application.id)
+    _queue_posting_jobs(application.id)
     db.refresh(application)
     return application
 
@@ -147,7 +151,7 @@ def update_application(
     db.commit()
     invalidate_user(get_redis(), user.id)
     if "job_description" in changes:
-        _queue_skill_extraction(application.id)
+        _queue_posting_jobs(application.id)
     db.refresh(application)
     return application
 
@@ -204,7 +208,7 @@ def create_match_analysis(
     db.add(analysis)
     db.commit()
     if payload.job_description is not None:
-        _queue_skill_extraction(application.id)
+        _queue_posting_jobs(application.id)
 
     try:
         run_match_analysis.delay(analysis.id)

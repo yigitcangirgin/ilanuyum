@@ -140,3 +140,32 @@ def index_cv(cv_id: int) -> None:
         )
         current.indexed = True
         db.commit()
+
+
+@celery_app.task
+def index_application(application_id: int) -> None:
+    with session_factory() as db:
+        application = db.get(Application, application_id)
+        if application is None:
+            return
+        owner_id = application.owner_id
+        pieces = split_into_chunks((application.job_description or "").strip())
+        vectors = embedder_factory().embed(pieces) if pieces else []
+
+        db.expire_all()
+        current = db.get(Application, application_id)
+        if current is None:
+            return
+        db.execute(delete(Chunk).where(Chunk.application_id == application_id))
+        db.add_all(
+            Chunk(
+                owner_id=owner_id,
+                application_id=application_id,
+                position=position,
+                text=piece,
+                embedding=vector,
+            )
+            for position, (piece, vector) in enumerate(zip(pieces, vectors, strict=True))
+        )
+        current.indexed = bool(pieces)
+        db.commit()

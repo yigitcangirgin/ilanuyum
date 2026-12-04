@@ -6,8 +6,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from kombu.exceptions import OperationalError
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
 import app.tasks as tasks
+from app.models import Application, Chunk
 
 Headers = dict[str, str]
 Factory = Callable[..., dict[str, Any]]
@@ -517,6 +520,28 @@ def test_skills_are_extracted_even_when_queue_is_down(
 
     saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
     assert saved["skills"] == ["FastAPI", "PostgreSQL", "Python"]
+
+
+def test_queue_down_leaves_application_unindexed_but_extracts_skills(
+    client: TestClient,
+    auth_headers: Headers,
+    make_application: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+    session_maker: sessionmaker[Session],
+) -> None:
+    def broker_down(*args: Any, **kwargs: Any) -> None:
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(tasks.extract_application_skills, "delay", broker_down)
+    monkeypatch.setattr(tasks.index_application, "delay", broker_down)
+
+    created = make_application(auth_headers, job_description=PYTHON_JOB)
+
+    saved = client.get(f"/applications/{created['id']}", headers=auth_headers).json()
+    assert saved["skills"] == ["FastAPI", "PostgreSQL", "Python"]
+    with session_maker() as db:
+        assert db.get(Application, created["id"]).indexed is False
+        assert db.scalars(select(Chunk)).first() is None
 
 
 def test_skill_stats_counts_and_order(
