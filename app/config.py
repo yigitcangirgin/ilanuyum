@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     llm_json_mode: bool = True
     llm_timeout_seconds: float = 30.0
 
+    embedding_provider: Literal["local", "gemini"] = "local"
+    gemini_api_key: str | None = None
+
     broker_url: str = "amqp://guest:guest@localhost:5672//"
     redis_url: str = "redis://localhost:6379/0"
     match_rate_limit_per_hour: int = 10

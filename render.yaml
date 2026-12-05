@@ -1,0 +1,23 @@
+# Render Blueprint: one free web service built from deploy/render/Dockerfile.
+# Secret values are entered in the Render dashboard (sync: false), never committed.
+services:
+  - type: web
+    name: ilanuyum
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: LLM_MODEL
+        sync: false
