@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
+    llm_base_url: str | None = None
+    llm_json_mode: bool = True
     llm_timeout_seconds: float = 30.0
 
     broker_url: str = "amqp://guest:guest@localhost:5672//"

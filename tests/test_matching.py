@@ -640,3 +640,32 @@ def test_uploaded_cv_text_is_capped_in_the_prompt(client, auth_headers, make_app
     cv_part = prompt.split("<cv>\n", 1)[1].split("\n</cv>", 1)[0]
     assert len(long_cv) > CV_TEXT_MAX
     assert 0 < len(cv_part) <= CV_TEXT_MAX
+
+
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
+OK_BODY = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+
+
+def test_openai_client_uses_base_url():
+    seen: list[httpx.Request] = []
+    client = OpenAIClient("k", "m", transport=_transport(200, OK_BODY, seen), base_url=GEMINI_BASE)
+    client.complete("s", "u")
+    assert str(seen[0].url) == GEMINI_BASE + "chat/completions"
+
+
+def test_openai_client_json_mode_off_omits_response_format():
+    seen: list[httpx.Request] = []
+    client = OpenAIClient("k", "m", transport=_transport(200, OK_BODY, seen), json_mode=False)
+    client.complete("s", "u")
+    assert "response_format" not in json.loads(seen[0].content)
+
+
+def test_build_llm_client_passes_base_url_and_json_mode(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "openai")
+    monkeypatch.setattr(settings, "openai_api_key", "k")
+    monkeypatch.setattr(settings, "llm_base_url", "https://example.test/v1")
+    monkeypatch.setattr(settings, "llm_json_mode", False)
+    client = build_llm_client()
+    assert isinstance(client, OpenAIClient)
+    assert client.url == "https://example.test/v1/chat/completions"
+    assert client.json_mode is False

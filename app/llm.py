@@ -79,8 +79,12 @@ class OpenAIClient(_HttpClientMixin):
         model: str,
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
+        base_url: str | None = None,
+        json_mode: bool = True,
     ) -> None:
         self.model = model
+        self.url = f"{base_url.rstrip('/')}/chat/completions" if base_url else OPENAI_URL
+        self.json_mode = json_mode
         self._http = httpx.Client(
             timeout=timeout,
             transport=transport,
@@ -92,13 +96,14 @@ class OpenAIClient(_HttpClientMixin):
             "model": self.model,
             "max_tokens": MAX_OUTPUT_TOKENS,
             "temperature": 0,
-            "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         }
-        data = _post_json(self._http, OPENAI_URL, payload)
+        if self.json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        data = _post_json(self._http, self.url, payload)
         try:
             choice = data["choices"][0]
             if choice.get("finish_reason") == "length":
@@ -142,4 +147,6 @@ def build_llm_client() -> AnthropicClient | OpenAIClient | None:
     timeout = settings.llm_timeout_seconds
     if settings.llm_provider == "anthropic":
         return AnthropicClient(key, model, timeout)
-    return OpenAIClient(key, model, timeout)
+    return OpenAIClient(
+        key, model, timeout, base_url=settings.llm_base_url, json_mode=settings.llm_json_mode
+    )
