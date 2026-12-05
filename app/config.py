@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     broker_url: str = "amqp://guest:guest@localhost:5672//"
     redis_url: str = "redis://localhost:6379/0"
     match_rate_limit_per_hour: int = 10
+    match_daily_limit: int = 0
     task_always_eager: bool = False
 
     @property

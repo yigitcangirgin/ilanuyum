@@ -172,3 +172,21 @@ def test_api_keeps_working_when_redis_is_down(client, auth_headers, make_applica
     assert stats.status_code == 200 and stats.json()["total"] == 1
     assert skills.status_code == 200
     assert match.status_code == 202
+
+
+def test_global_limit_counts_across_callers():
+    r = fakeredis.FakeRedis(decode_responses=True)
+    assert cache.check_global_limit(r, "match", 2, 86400) is None
+    assert cache.check_global_limit(r, "match", 2, 86400) is None
+    assert cache.check_global_limit(r, "match", 2, 86400) is not None
+
+
+def test_global_limit_zero_is_off():
+    r = fakeredis.FakeRedis(decode_responses=True)
+    assert all(cache.check_global_limit(r, "match", 0, 86400) is None for _ in range(5))
+
+
+def test_global_limit_names_are_separate():
+    r = fakeredis.FakeRedis(decode_responses=True)
+    assert cache.check_global_limit(r, "match", 1, 86400) is None
+    assert cache.check_global_limit(r, "demo", 1, 3600) is None

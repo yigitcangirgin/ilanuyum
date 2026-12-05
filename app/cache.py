@@ -44,9 +44,9 @@ def invalidate_user(r: Redis, user_id: int) -> None:
         pass
 
 
-def check_rate_limit(r: Redis, user_id: int, limit: int, window: int = 3600) -> int | None:
+def _fixed_window(r: Redis, prefix: str, limit: int, window: int) -> int | None:
     now = int(time.time())
-    key = f"rl:match:{user_id}:{now // window}"
+    key = f"{prefix}:{now // window}"
     try:
         count = r.incr(key)
         if count == 1:
@@ -56,3 +56,14 @@ def check_rate_limit(r: Redis, user_id: int, limit: int, window: int = 3600) -> 
     if count > limit:
         return window - now % window
     return None
+
+
+def check_rate_limit(r: Redis, user_id: int, limit: int, window: int = 3600) -> int | None:
+    return _fixed_window(r, f"rl:match:{user_id}", limit, window)
+
+
+def check_global_limit(r: Redis, name: str, limit: int, window: int) -> int | None:
+    """Fixed-window limit shared by every caller; a limit of 0 or less turns it off."""
+    if limit <= 0:
+        return None
+    return _fixed_window(r, f"rl:global:{name}", limit, window)

@@ -694,3 +694,19 @@ def test_quota_error_fails_without_retry(client, auth_headers, make_application,
     assert body["status"] == "failed"
     assert body["error"] == QUOTA_MESSAGE
     assert len(fake.calls) == 1
+
+
+def test_daily_limit_is_shared_by_all_users(
+    client, auth_headers, other_auth_headers, make_application, use_llm, monkeypatch
+):
+    use_llm(VALID_ANSWER, VALID_ANSWER)
+    monkeypatch.setattr(settings, "match_daily_limit", 1)
+    first = make_application(auth_headers, job_description=JOB)
+    second = make_application(other_auth_headers, job_description=JOB)
+
+    assert _match(client, auth_headers, first["id"]).status_code == 202
+    response = _match(client, other_auth_headers, second["id"])
+
+    assert response.status_code == 429
+    assert "daily analysis limit" in response.json()["detail"]
+    assert "Retry-After" in response.headers
