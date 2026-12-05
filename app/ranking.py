@@ -9,6 +9,8 @@ from app.chunking import is_heading
 from app.skills import SKILL_PATTERNS, extract
 
 COVER_THRESHOLD = 0.55
+# A skill named in both texts covers a line only if the line is not clearly about something else.
+SKILL_MIN_SIMILARITY = 0.45
 
 _I = re.IGNORECASE
 # Lines that describe the job, the team or the company rather than what the candidate needs.
@@ -77,7 +79,8 @@ def coverage(
     """Share of posting requirements the CV covers.
 
     A requirement is covered when a CV chunk is semantically close to it or when the CV
-    names the skills it asks for (any of them for "X or Y", all of them otherwise). A
+    names the skills it asks for (any of them for "X or Y", all of them otherwise) and the
+    line is still somewhat close to the CV (SKILL_MIN_SIMILARITY). A
     requirement that asks for N years of experience also needs the CV to state N years.
     """
     requirements = [r for r in requirements if is_requirement(r[0])]
@@ -98,7 +101,8 @@ def coverage(
     for i, (text, _) in enumerate(requirements):
         best = int(sims[i].argmax())
         covered = bool(sims[i, best] >= threshold)
-        if (hits := _skill_match(text, cv_skills)) is not None:
+        hits = _skill_match(text, cv_skills)
+        if hits is not None and sims[i, best] >= SKILL_MIN_SIMILARITY:
             covered = True
             best = max(hits, key=lambda j: sims[i, j])
         if (years := extract(text).experience_years) is not None and cv_years < years:

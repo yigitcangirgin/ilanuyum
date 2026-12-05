@@ -70,12 +70,13 @@ def test_evidence_marks_covered_at_the_threshold_boundary():
 
 FAR = [1.0, 0.0]
 NEAR = [0.0, 1.0]
+CLOSE = [0.85, 0.527]  # similarity 0.527 to NEAR: below the threshold, above the skill floor
 CV_LANGUAGES = "Languages: Python, SQL, C#, JavaScript (basic), HTML/CSS"
 
 
 def test_named_skill_in_the_cv_covers_a_requirement_with_low_similarity():
     req = "Knowledge of Java, C#, TypeScript or Python"
-    result = coverage([(req, FAR)], [(CV_LANGUAGES, NEAR), ("Built a REST API", FAR)])
+    result = coverage([(req, CLOSE)], [(CV_LANGUAGES, NEAR), ("Built a REST API", [0.527, -0.85])])
     assert result.covered == 1
     assert result.evidence[0].covered is True
     assert result.evidence[0].cv_text == CV_LANGUAGES
@@ -83,7 +84,7 @@ def test_named_skill_in_the_cv_covers_a_requirement_with_low_similarity():
 
 def test_all_named_skills_are_needed_without_or():
     req = "Experience with Python and Kubernetes"
-    result = coverage([(req, FAR)], [(CV_LANGUAGES, NEAR)])
+    result = coverage([(req, CLOSE)], [(CV_LANGUAGES, NEAR)])
     assert result.covered == 0
 
 
@@ -97,7 +98,7 @@ def test_years_requirement_is_not_covered_by_a_degree():
 
 def test_years_requirement_is_covered_when_the_cv_states_enough_years():
     req = "3+ years of Python experience"
-    result = coverage([(req, FAR)], [("5 years of backend development with Python", NEAR)])
+    result = coverage([(req, CLOSE)], [("5 years of backend development with Python", NEAR)])
     assert result.covered == 1
 
 
@@ -120,6 +121,16 @@ def test_heading_lines_are_not_requirements():
 
 
 def test_covered_evidence_comes_first():
-    reqs = [("Knowledge of C#", FAR), ("Mentoring people", [0.9, 0.4])]
+    reqs = [("Knowledge of C#", CLOSE), ("Mentoring people", [0.9, 0.4])]
     result = coverage(reqs, [(CV_LANGUAGES, NEAR)])
     assert [e.covered for e in result.evidence] == [True, False]
+
+
+def test_a_named_skill_does_not_cover_an_unrelated_line():
+    req = (
+        "Build integrations between Salesforce and Adyen's in-house middleware and "
+        "back-office systems using REST, SOAP and event-driven messaging"
+    )
+    result = coverage([(req, FAR)], [("Built a REST API with FastAPI and PostgreSQL", NEAR)])
+    assert result.covered == 0
+    assert result.evidence[0].covered is False

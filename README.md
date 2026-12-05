@@ -179,7 +179,8 @@ paid service:
    counts as covered when:
    - its best CV chunk scores at least 0.55, **or**
    - the CV names the skills it asks for, found with the same rules as the skill extractor
-     (any of them for "Java, C# or Python", all of them otherwise),
+     (any of them for "Java, C# or Python", all of them otherwise) and the line still scores
+     at least 0.45, so a passing "REST" in an unrelated line does not count,
    - **and**, if it asks for N years of experience, the CV states at least N years (a degree
      with dates does not count).
 
