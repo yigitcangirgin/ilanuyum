@@ -90,3 +90,10 @@ def test_purge_removes_only_expired_demo_users(session_maker: sessionmaker[Sessi
         assert emails == {f"demo-new@{DEMO_EMAIL_DOMAIN}", "alice@example.com"}
         assert db.scalars(select(CV)).all() == []
         assert db.scalars(select(Application)).all() == []
+
+
+def test_demo_postings_are_written_as_bullet_lists() -> None:
+    from app.chunking import split_into_chunks
+
+    for posting in DEMO_POSTINGS:
+        assert len(split_into_chunks(posting["job_description"])) >= 3, posting["company"]

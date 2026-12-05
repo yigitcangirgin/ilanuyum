@@ -28,10 +28,13 @@ DEMO_POSTINGS: list[dict[str, str]] = [
         "position": "Junior Python Backend Developer",
         "status": "applied",
         "job_description": (
-            "We build the APIs behind our shipment tracking platform. "
-            "You will develop REST APIs with Python and FastAPI, model data in PostgreSQL "
-            "with SQLAlchemy, and write tests with pytest. Experience with Docker and CI "
-            "pipelines is a plus. Background jobs run on Celery. 0-2 years of experience."
+            "We build the APIs behind our shipment tracking platform.\n"
+            "- Develop REST APIs with Python and FastAPI\n"
+            "- Model data in PostgreSQL with SQLAlchemy\n"
+            "- Write tests with pytest\n"
+            "- Run background jobs on Celery\n"
+            "- Nice to have: Docker and CI pipelines\n"
+            "- 0-2 years of experience"
         ),
     },
     {
@@ -39,9 +42,11 @@ DEMO_POSTINGS: list[dict[str, str]] = [
         "position": "Backend Engineer (Django)",
         "status": "interview",
         "job_description": (
-            "Join the team behind our patient scheduling product. You will build features "
-            "in Django and Django REST Framework, design PostgreSQL schemas and review pull "
-            "requests. We value clean, tested code. 1+ years of Python experience."
+            "Join the team behind our patient scheduling product.\n"
+            "- Build features in Django and Django REST Framework\n"
+            "- Design PostgreSQL schemas\n"
+            "- Review pull requests and write clean, tested code\n"
+            "- 1+ years of Python experience"
         ),
     },
     {
@@ -49,9 +54,12 @@ DEMO_POSTINGS: list[dict[str, str]] = [
         "position": "Java Developer",
         "status": "applied",
         "job_description": (
-            "We are looking for a Java developer to maintain our Spring Boot microservices. "
-            "Required: 3+ years of Java, Spring Boot, Hibernate, Kafka and Kubernetes. "
-            "Experience with Oracle databases is required."
+            "We are looking for a Java developer for our Spring Boot microservices.\n"
+            "- 3+ years of Java\n"
+            "- Spring Boot and Hibernate\n"
+            "- Kafka event streaming\n"
+            "- Kubernetes deployments\n"
+            "- Oracle databases"
         ),
     },
     {
@@ -59,9 +67,12 @@ DEMO_POSTINGS: list[dict[str, str]] = [
         "position": "Junior Data Engineer",
         "status": "applied",
         "job_description": (
-            "Build and maintain data pipelines in Python. Write SQL against PostgreSQL, "
-            "schedule jobs, and clean messy datasets for our analysts. Familiarity with "
-            "Docker and Linux is expected. No minimum years of experience."
+            "Build and maintain data pipelines for our analysts.\n"
+            "- Write data pipelines in Python\n"
+            "- Write SQL against PostgreSQL\n"
+            "- Schedule jobs and clean messy datasets\n"
+            "- Familiarity with Docker and Linux\n"
+            "- No minimum years of experience"
         ),
     },
     {
@@ -69,9 +80,11 @@ DEMO_POSTINGS: list[dict[str, str]] = [
         "position": "Frontend Developer (React)",
         "status": "rejected",
         "job_description": (
-            "Build user interfaces for our design tools with React and TypeScript. "
-            "Strong CSS skills, experience with state management and component testing "
-            "are required. 2+ years of frontend experience."
+            "Build user interfaces for our design tools.\n"
+            "- React and TypeScript\n"
+            "- Strong CSS skills\n"
+            "- State management and component testing\n"
+            "- 2+ years of frontend experience"
         ),
     },
 ]

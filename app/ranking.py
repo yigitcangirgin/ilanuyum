@@ -4,7 +4,19 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from app.config import settings
+
 COVER_THRESHOLD = 0.55
+# Gemini vectors sit closer together (unrelated text ~0.80, matches ~0.84-0.90),
+# so the cut-off was measured separately on real postings.
+GEMINI_COVER_THRESHOLD = 0.835
+
+
+def cover_threshold() -> float:
+    """The cut-off that fits the configured embedding model."""
+    if settings.embedding_provider == "gemini":
+        return GEMINI_COVER_THRESHOLD
+    return COVER_THRESHOLD
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ from app.config import settings
 from app.cv_text import CVTextError, pdf_to_text
 from app.deps import CurrentUser, DbSession
 from app.models import CV, Application, Chunk
-from app.ranking import coverage
+from app.ranking import cover_threshold, coverage
 from app.schemas import CVRead, EvidenceRead, RankedApplication, RankingRead
 from app.tasks import index_cv
 from app.worker import celery_app
@@ -166,7 +166,7 @@ def ranked_matches(
     for application in applications:
         if not application.indexed:
             continue
-        result = coverage(by_application[application.id], cv_chunks)
+        result = coverage(by_application[application.id], cv_chunks, cover_threshold())
         ranked.append(
             RankedApplication(
                 application_id=application.id,
