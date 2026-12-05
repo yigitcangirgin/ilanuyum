@@ -6,11 +6,12 @@ from collections.abc import Callable, Iterator
 import pytest
 from fakes import CV, JOB, VALID_ANSWER, FakeLLM
 from kombu.exceptions import OperationalError
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.tasks as tasks
 from app.llm import LLMError
-from app.models import Application, MatchAnalysis, User
+from app.models import Application, Chunk, MatchAnalysis, User
 
 ANSWER = json.dumps(VALID_ANSWER)
 
@@ -186,6 +187,61 @@ def test_extract_skills_clears_fields_without_description(db, make_application):
 
 def test_extract_skills_ignores_missing_application(db):
     assert tasks.extract_application_skills.delay(9999).successful()
+
+
+# ---------- job posting indexing ----------
+
+
+def _posting_chunks(db: Session, application_id: int) -> list[str]:
+    db.expire_all()
+    rows = db.scalars(
+        select(Chunk).where(Chunk.application_id == application_id).order_by(Chunk.position)
+    ).all()
+    return [row.text for row in rows]
+
+
+def test_index_application_writes_chunks(db, make_application, fake_embedder):
+    application_id = make_application("Python developer\n\nFastAPI and Docker experience")
+
+    assert tasks.index_application.delay(application_id).successful()
+
+    application = _reload_application(db, application_id)
+    chunks = db.scalars(select(Chunk).where(Chunk.application_id == application_id)).all()
+    assert application.indexed is True
+    assert chunks
+    assert all(c.cv_id is None and c.owner_id == application.owner_id for c in chunks)
+
+
+def test_editing_description_replaces_chunks(db, make_application, fake_embedder):
+    application_id = make_application("Old posting about COBOL mainframes")
+    tasks.index_application(application_id)
+
+    application = _reload_application(db, application_id)
+    application.job_description = "New posting about Rust services"
+    db.commit()
+    tasks.index_application(application_id)
+
+    texts = _posting_chunks(db, application_id)
+    assert texts
+    assert not any("COBOL" in text for text in texts)
+    assert any("Rust" in text for text in texts)
+
+
+def test_clearing_description_removes_chunks_and_unindexes(db, make_application, fake_embedder):
+    application_id = make_application("Python developer with FastAPI")
+    tasks.index_application(application_id)
+
+    application = _reload_application(db, application_id)
+    application.job_description = None
+    db.commit()
+    tasks.index_application(application_id)
+
+    assert _posting_chunks(db, application_id) == []
+    assert _reload_application(db, application_id).indexed is False
+
+
+def test_index_application_ignores_missing_application(db, fake_embedder):
+    assert tasks.index_application.delay(9999).successful()
 
 
 # ---------- unexpected failures ----------

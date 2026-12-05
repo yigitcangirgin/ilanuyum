@@ -11,6 +11,7 @@ const MATCH_LABELS = {
 };
 const POLL_MS = 2000;
 const POLL_LIMIT = 30;
+const EVIDENCE_SHOWN = 3;
 
 const $ = (id) => document.getElementById(id);
 const getToken = () => {
@@ -51,7 +52,11 @@ async function request(path, options = {}) {
     throw new Error("Session expired");
   }
   const body = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new Error(errorMessage(body, `Request failed (${res.status})`));
+  if (!res.ok) {
+    const error = new Error(errorMessage(body, `Request failed (${res.status})`));
+    error.status = res.status;
+    throw error;
+  }
   return body;
 }
 
@@ -230,10 +235,159 @@ async function loadList() {
   fillMatchOptions(items);
 }
 
+function showCvStatus(text, failed = false) {
+  const box = $("cv-status");
+  box.textContent = text;
+  box.className = failed ? "cv-status failed" : "cv-status";
+}
+
+function renderCv(cv) {
+  $("cv-delete").hidden = !cv;
+  if (!cv) {
+    showCvStatus("No CV uploaded yet.");
+  } else if (cv.indexed) {
+    showCvStatus(`${cv.filename}: Ready, ${cv.chunk_count} chunks`);
+  } else {
+    showCvStatus(`${cv.filename}: Indexing…`);
+  }
+}
+
+async function fetchCv() {
+  try {
+    return await request("/me/cv");
+  } catch (ex) {
+    if (ex.status === 404) return null;
+    throw ex;
+  }
+}
+
+let cvPollId = 0;
+
+async function pollCv() {
+  cvPollId += 1;
+  const id = cvPollId;
+  for (let i = 0; i < POLL_LIMIT; i += 1) {
+    const cv = await fetchCv();
+    if (id !== cvPollId) return;
+    renderCv(cv);
+    if (!cv || cv.indexed) {
+      await loadRanking();
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+  showCvStatus("Still indexing, check back later.");
+}
+
+async function loadCv() {
+  try {
+    const cv = await fetchCv();
+    renderCv(cv);
+    if (cv && !cv.indexed) {
+      pollCv().catch((ex) => showError($("cv-error"), ex.message));
+    }
+  } catch (ex) {
+    showError($("cv-error"), ex.message);
+  }
+}
+
+function renderEvidence(item) {
+  const list = el("ul", "evidence");
+  for (const ev of item.evidence.slice(0, EVIDENCE_SHOWN)) {
+    const li = el("li", ev.covered ? "evidence-covered" : "evidence-gap");
+    li.appendChild(el("span", "evidence-req", ev.requirement));
+    if (ev.covered) {
+      li.appendChild(el("span", "evidence-link", "↔"));
+      li.appendChild(el("span", "evidence-cv", ev.cv_text));
+    } else {
+      li.appendChild(el("span", "evidence-link", "·"));
+      li.appendChild(el("span", "evidence-missing", "Not found in your CV"));
+    }
+    list.appendChild(li);
+  }
+  return list;
+}
+
+function renderRankItem(item) {
+  const li = el("li", "rank-item");
+  const head = el("div", "rank-head");
+  head.appendChild(el("span", "", `${item.company} – ${item.position}`));
+  head.appendChild(el("span", "rank-score", `${item.score}/100`));
+  li.appendChild(head);
+  const bar = el("div", "rank-bar");
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", `Match score ${item.score} out of 100`);
+  const fill = el("div", "rank-bar-fill");
+  fill.style.width = `${Math.max(0, Math.min(100, item.score))}%`;
+  bar.appendChild(fill);
+  li.appendChild(bar);
+  li.appendChild(el("p", "rank-meta", `${item.covered} of ${item.total} requirements covered`));
+  li.appendChild(renderEvidence(item));
+  return li;
+}
+
+async function loadRanking() {
+  const list = $("ranking");
+  const empty = $("ranking-empty");
+  const pending = $("ranking-pending");
+  try {
+    const data = await request("/me/matches?limit=20");
+    list.replaceChildren(...data.items.map(renderRankItem));
+    empty.textContent = "No postings with a description to rank yet.";
+    empty.hidden = data.items.length > 0;
+    const waiting = data.not_indexed.length;
+    pending.textContent = `${waiting} posting${waiting === 1 ? "" : "s"} indexing…`;
+    pending.hidden = waiting === 0;
+  } catch (ex) {
+    list.replaceChildren();
+    empty.textContent = ex.message;
+    empty.hidden = false;
+    pending.hidden = true;
+  }
+}
+
+async function onCvUpload(e) {
+  e.preventDefault();
+  const err = $("cv-error");
+  showError(err, "");
+  const file = $("cv-file").files[0];
+  if (!file) {
+    showError(err, "Choose a PDF file first.");
+    return;
+  }
+  const button = e.target.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const cv = await request("/me/cv", { method: "POST", body });
+    e.target.reset();
+    renderCv(cv);
+    await pollCv();
+  } catch (ex) {
+    showError(err, ex.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function onCvDelete() {
+  if (!window.confirm("Delete your CV and its embeddings?")) return;
+  showError($("cv-error"), "");
+  try {
+    await request("/me/cv", { method: "DELETE" });
+    cvPollId += 1;
+    renderCv(null);
+    await loadRanking();
+  } catch (ex) {
+    showError($("cv-error"), ex.message);
+  }
+}
+
 async function refresh() {
   try {
     showError($("list-error"), "");
-    await Promise.all([loadStats(), loadList(), loadSkillStats()]);
+    await Promise.all([loadStats(), loadList(), loadSkillStats(), loadRanking()]);
   } catch (ex) {
     showError($("list-error"), ex.message);
   }
@@ -283,6 +437,10 @@ function renderMatch(match) {
   $("match-matched").replaceChildren(...tagList(match.matched_skills, "tag-matched").children);
   $("match-missing").replaceChildren(...tagList(match.missing_skills, "tag-missing").children);
   $("match-suggestions").replaceChildren(...match.suggestions.map((s) => el("li", "", s)));
+  $("match-evidence").replaceChildren(
+    ...(match.evidence || []).map((ev) => el("li", "", `${ev.skill} — ${ev.text}`)),
+  );
+  $("match-evidence-block").hidden = !(match.evidence && match.evidence.length);
   $("match-result").hidden = false;
 }
 
@@ -314,12 +472,13 @@ async function onMatch(e) {
     showError(err, "Add an application first.");
     return;
   }
+  const cvText = $("m-cv").value.trim();
   const button = e.target.querySelector("button[type=submit]");
   button.disabled = true;
   try {
     const match = await request(
       `/applications/${applicationId}/match`,
-      jsonOptions("POST", { cv_text: $("m-cv").value }),
+      jsonOptions("POST", cvText ? { cv_text: cvText } : {}),
     );
     showMatchStatus(match.status);
     await pollMatch(applicationId, match.id);
@@ -341,6 +500,8 @@ async function initDashboard() {
   });
   $("add-form").addEventListener("submit", onAdd);
   $("match-form").addEventListener("submit", onMatch);
+  $("cv-form").addEventListener("submit", onCvUpload);
+  $("cv-delete").addEventListener("click", onCvDelete);
   $("status-filter").addEventListener("change", refresh);
   try {
     const me = await request("/auth/me");
@@ -348,7 +509,7 @@ async function initDashboard() {
   } catch (ex) {
     showError($("list-error"), ex.message);
   }
-  await refresh();
+  await Promise.all([refresh(), loadCv()]);
 }
 
 document.addEventListener("DOMContentLoaded", () => {

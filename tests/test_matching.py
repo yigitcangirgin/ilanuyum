@@ -6,14 +6,17 @@ from typing import Any
 
 import httpx
 import pytest
-from fakes import CV, JOB, VALID_ANSWER, FakeLLM
+from fakes import CV, JOB, VALID_ANSWER, FakeLLM, make_pdf
 from fastapi.testclient import TestClient
 from kombu.exceptions import OperationalError
+from sqlalchemy import select
 
 import app.tasks as tasks
 from app.config import settings
 from app.llm import AnthropicClient, LLMError, OpenAIClient, build_llm_client
 from app.matching import SYSTEM_PROMPT, analyse_match, parse_match_result
+from app.models import Chunk, MatchAnalysis
+from app.schemas import CV_TEXT_MAX
 
 
 @pytest.fixture
@@ -410,3 +413,230 @@ def test_clients_raise_llm_error_on_non_object_json(client_cls):
     client = client_cls("k", "m", transport=_transport(200, ["not", "an", "object"], []))
     with pytest.raises(LLMError):
         client.complete("sys", "hello")
+
+
+# ---------- uploaded CV and cited chunks ----------
+
+PDF_CV = "\n".join(
+    [
+        "Python backend developer with five years of experience.",
+        "Built REST APIs with FastAPI and SQLAlchemy on PostgreSQL.",
+        "Deployed services with Docker and wrote tests with pytest.",
+    ]
+)
+PDF_JOB = "\n".join(
+    [
+        "We need a backend developer with FastAPI and PostgreSQL experience.",
+        "Kubernetes and Docker knowledge is a strong plus for this role.",
+    ]
+)
+
+
+def _upload_cv(client: TestClient, headers: dict[str, str]) -> None:
+    response = client.post(
+        "/me/cv", files={"file": ("cv.pdf", make_pdf(PDF_CV), "application/pdf")}, headers=headers
+    )
+    assert response.status_code == 202, response.text
+
+
+def _chunks(session_maker, **where: Any) -> list[Chunk]:
+    with session_maker() as db:
+        return list(db.scalars(select(Chunk).filter_by(**where).order_by(Chunk.id)).all())
+
+
+def _post(client: TestClient, headers: dict[str, str], app_id: int, **body: Any):
+    return client.post(f"/applications/{app_id}/match", json=body, headers=headers)
+
+
+def test_match_uses_uploaded_cv_when_cv_text_missing(
+    client, auth_headers, make_application, use_llm
+):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    _upload_cv(client, auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+
+    response = _post(client, auth_headers, application["id"])
+
+    assert response.status_code == 202, response.text
+    assert "FastAPI and SQLAlchemy on PostgreSQL" in fake.calls[0][1]
+
+
+def test_match_without_cv_or_cv_text_returns_422(client, auth_headers, make_application, use_llm):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    application = make_application(auth_headers, job_description=JOB)
+
+    response = _post(client, auth_headers, application["id"])
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Upload a CV or send cv_text"
+    assert fake.calls == []
+
+
+def test_prompt_lists_chunk_ids_when_indexed(
+    client, auth_headers, make_application, use_llm, session_maker
+):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    _upload_cv(client, auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+
+    _post(client, auth_headers, application["id"])
+
+    prompt = fake.calls[0][1]
+    for chunk in _chunks(session_maker):
+        assert f"[C{chunk.id}] {chunk.text}" in prompt
+
+
+def test_prompt_without_indexed_cv_has_no_chunk_blocks(
+    client, auth_headers, make_application, use_llm
+):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    application = make_application(auth_headers, job_description=JOB)
+
+    _match(client, auth_headers, application["id"])
+
+    assert "[C" not in fake.calls[0][1]
+
+
+def test_pasted_cv_text_skips_uploaded_cv_chunks(client, auth_headers, make_application, use_llm):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    _upload_cv(client, auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+
+    response = _post(client, auth_headers, application["id"], cv_text=CV)
+
+    assert response.status_code == 202, response.text
+    prompt = fake.calls[0][1]
+    assert "<cv_chunks>" not in prompt
+    assert "<posting_chunks>" not in prompt
+    body = _get(client, auth_headers, application["id"], response.json()["id"]).json()
+    assert body["evidence"] == []
+
+
+def test_prompt_keeps_only_the_eight_most_relevant_chunks(
+    client, auth_headers, make_application, use_llm, session_maker
+):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    many = "\n".join(f"Line number {i} about topic{i} and tools{i} used daily." for i in range(12))
+    client.post(
+        "/me/cv",
+        files={"file": ("cv.pdf", make_pdf(many), "application/pdf")},
+        headers=auth_headers,
+    )
+    application = make_application(auth_headers, job_description=many)
+
+    _post(client, auth_headers, application["id"])
+
+    assert fake.calls[0][1].count("[C") == 16
+
+
+def test_unknown_chunk_ids_are_dropped(
+    client, auth_headers, other_auth_headers, make_application, use_llm, session_maker
+):
+    _upload_cv(client, auth_headers)
+    _upload_cv(client, other_auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+    own = _chunks(session_maker, application_id=application["id"])[0]
+    foreign = _chunks(session_maker, owner_id=2)[0]
+    answer = {
+        **VALID_ANSWER,
+        "evidence": [
+            {"skill": "FastAPI", "chunk_id": f"C{own.id}"},
+            {"skill": "X", "chunk_id": "C99999"},
+            {"skill": "Y", "chunk_id": f"C{foreign.id}"},
+            {"skill": "Z", "chunk_id": "nonsense"},
+            {"skill": "W", "chunk_id": 12},
+            "garbage",
+        ],
+    }
+    use_llm(json.dumps(answer))
+
+    response = _post(client, auth_headers, application["id"])
+
+    body = _get(client, auth_headers, application["id"], response.json()["id"]).json()
+    assert [e["chunk_id"] for e in body["evidence"]] == [f"C{own.id}"]
+
+
+def test_evidence_text_is_resolved_from_chunks(
+    client, auth_headers, make_application, use_llm, session_maker
+):
+    _upload_cv(client, auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+    cv_chunk = _chunks(session_maker, application_id=None)[0]
+    answer = {
+        **VALID_ANSWER,
+        "evidence": [{"skill": "Python", "chunk_id": f"C{cv_chunk.id}", "text": "invented"}],
+    }
+    use_llm(json.dumps(answer))
+
+    response = _post(client, auth_headers, application["id"])
+
+    body = _get(client, auth_headers, application["id"], response.json()["id"]).json()
+    assert body["evidence"] == [
+        {"skill": "Python", "chunk_id": f"C{cv_chunk.id}", "text": cv_chunk.text}
+    ]
+
+
+def test_other_users_chunks_never_reach_the_prompt(
+    client, auth_headers, other_auth_headers, make_application, use_llm, session_maker
+):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    client.post(
+        "/me/cv",
+        files={
+            "file": (
+                "cv.pdf",
+                make_pdf("Secret chef who bakes sourdough bread."),
+                "application/pdf",
+            )
+        },
+        headers=other_auth_headers,
+    )
+    _upload_cv(client, auth_headers)
+    application = make_application(auth_headers, job_description=PDF_JOB)
+    foreign = _chunks(session_maker, owner_id=2)
+
+    with session_maker() as db:
+        db.add(
+            Chunk(
+                owner_id=2,
+                application_id=application["id"],
+                position=9,
+                text="Leaked posting chunk from another user",
+                embedding=foreign[0].embedding,
+            )
+        )
+        db.commit()
+    _post(client, auth_headers, application["id"])
+
+    prompt = fake.calls[0][1]
+    assert "sourdough" not in prompt and "Leaked" not in prompt
+
+
+def test_old_analyses_without_evidence_still_serialize(
+    client, auth_headers, make_application, session_maker
+):
+    application = make_application(auth_headers)
+    with session_maker() as db:
+        db.add(MatchAnalysis(application_id=application["id"], status="done", model="m"))
+        db.commit()
+
+    history = client.get(f"/applications/{application['id']}/matches", headers=auth_headers)
+
+    assert history.json()[0]["evidence"] == []
+
+
+def test_uploaded_cv_text_is_capped_in_the_prompt(client, auth_headers, make_application, use_llm):
+    fake = use_llm(json.dumps(VALID_ANSWER))
+    long_cv = "\n".join(
+        f"Worked on project number {i} using Python and FastAPI." for i in range(700)
+    )
+    files = {"file": ("cv.pdf", make_pdf(long_cv), "application/pdf")}
+    assert client.post("/me/cv", files=files, headers=auth_headers).status_code == 202
+    application = make_application(auth_headers, job_description=PDF_JOB)
+
+    _post(client, auth_headers, application["id"])
+
+    prompt = fake.calls[0][1]
+    cv_part = prompt.split("<cv>\n", 1)[1].split("\n</cv>", 1)[0]
+    assert len(long_cv) > CV_TEXT_MAX
+    assert 0 < len(cv_part) <= CV_TEXT_MAX

@@ -13,6 +13,7 @@ A job application tracker: a clean REST API (FastAPI) with a small, dependency-f
 - Full CRUD for job applications, with `PUT` (replace) and `PATCH` (partial update)
 - Filter by status, paginate with `skip` / `limit`
 - Per-status statistics endpoint
+- CV upload (PDF) and a "Best matches" ranking of your saved postings, computed locally with embeddings (no paid API)
 - CV vs. job posting match analysis with an LLM, run by a Celery worker
 - Skills, experience and seniority extracted from job descriptions, with a "most requested skills" view
 - Redis cache for statistics and a per-user hourly limit on match analyses
@@ -31,8 +32,20 @@ ruff, uv.
 ```bash
 uv sync
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
+TASK_ALWAYS_EAGER=true uv run uvicorn app.main:app --reload
 ```
+
+On Windows PowerShell:
+
+```powershell
+uv sync
+uv run alembic upgrade head
+$env:TASK_ALWAYS_EAGER="true"; uv run uvicorn app.main:app --reload
+```
+
+`TASK_ALWAYS_EAGER=true` runs the background jobs inside the request, so you need neither Docker
+nor RabbitMQ; use it for local development only. The first CV upload downloads the embedding
+model (~220 MB) once.
 
 Then open <http://127.0.0.1:8000/docs> for the interactive API docs and
 <http://127.0.0.1:8000/> for the web UI.
@@ -66,6 +79,8 @@ flowchart LR
     W -->|SQL| DB
     W -->|invalidate cache| R
     W -->|HTTPS| LLM[LLM provider]
+    W -->|embed chunks| EM[Embedding model]
+    W -->|vectors| DB
 ```
 
 **Why a queue?** An LLM call takes seconds and depends on an outside service that can be
@@ -93,6 +108,10 @@ but it is cheap, so if RabbitMQ is down it simply runs inside the request.
 | POST | `/applications/{id}/match` | yes | Queue a CV vs. job posting analysis (202) |
 | GET | `/applications/{id}/matches/{match_id}` | yes | One analysis and its status |
 | GET | `/applications/{id}/matches` | yes | Previous match analyses, newest first |
+| POST | `/me/cv` | yes | Upload a PDF CV (multipart `file`); indexed in the background (202) |
+| GET | `/me/cv` | yes | Your CV and its indexing status (404 if none) |
+| DELETE | `/me/cv` | yes | Delete the CV text and its embeddings (204) |
+| GET | `/me/matches` | yes | Your postings ranked against your CV, with evidence; `limit` query param |
 
 ## CV match analysis (LLM)
 
@@ -142,6 +161,34 @@ How it works:
 - **Tested without network.** Celery runs tasks eagerly in tests, the LLM is replaced with a
   fake, and the HTTP clients are tested with `httpx.MockTransport`.
 
+## Matching without paid APIs
+
+`GET /me/matches` ranks your saved postings against your uploaded CV without calling any
+paid service:
+
+1. **Chunking.** The CV and each job description are split into short sentences and lines
+   (15 to 500 characters), and duplicates are dropped.
+2. **Local embeddings.** A worker turns every chunk into a 384-dimension vector with a
+   multilingual sentence model (`paraphrase-multilingual-MiniLM-L12-v2`, run on CPU through
+   fastembed). The model is downloaded once (~220 MB) and cached; in Docker it lives in the
+   `models` volume.
+3. **Coverage score.** Each posting requirement is compared with every CV chunk by cosine
+   similarity. A requirement counts as covered when its best CV chunk scores at least 0.55. The
+   score is the percentage of covered requirements, and the best requirement and CV sentence
+   pairs are returned as evidence.
+
+The same CV chunks are passed to the LLM analysis as cited evidence, so `POST
+/applications/{id}/match` can be called without `cv_text` and uses the uploaded CV.
+
+**Why no HNSW index?** Every query is filtered by owner first, and one user has one CV and a
+few hundred postings at most. An exact scan over that many vectors takes milliseconds, so an
+approximate index would add build cost and recall loss for nothing. It becomes worth it when a
+single query has to search a large shared collection.
+
+**Privacy.** The extracted CV text is stored, split into chunks, so postings can be matched
+against it. `DELETE /me/cv` removes the CV, its text and all of its embeddings. Uploading a new
+CV replaces the old one. Other users' CVs and postings always answer 404.
+
 ## Project structure
 
 ```
@@ -159,8 +206,13 @@ app/
   worker.py          Celery app
   tasks.py           background jobs
   skills.py          rule-based skill, experience and seniority extraction
+  chunking.py        splits CVs and postings into sentences
+  embeddings.py      local embedding model
+  ranking.py         requirement coverage score
+  cv_text.py         PDF to text
+  types.py           custom column types
   cache.py           Redis cache and rate limit
-  routers/           health, auth, applications, pages
+  routers/           health, auth, applications, me, pages
   templates/         Jinja2 pages
   static/            CSS and JS
 alembic/             migrations
@@ -224,6 +276,5 @@ examples. These are the main things I took away:
 ### What I would improve next
 
 - Add search and sorting for applications.
-- Accept CV uploads (PDF/DOCX) for the match analysis.
-- Use embeddings with pgvector to rank all saved postings against a CV.
+- Accept DOCX CVs (PDF is supported).
 - Add refresh tokens and rate limiting for login attempts.

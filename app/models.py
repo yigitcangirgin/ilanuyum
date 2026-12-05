@@ -3,11 +3,23 @@
 import enum
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 from app.match_status import MatchStatus
+from app.types import EmbeddingType
 
 
 class ApplicationStatus(str, enum.Enum):  # noqa: UP042
@@ -46,6 +58,7 @@ class Application(Base):
     skills: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     experience_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
     seniority: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    indexed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -75,9 +88,44 @@ class MatchAnalysis(Base):
     model: Mapped[str] = mapped_column(String(100))
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     cv_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence: Mapped[list[dict[str, str]] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     application: Mapped[Application] = relationship(back_populates="match_analyses")
+
+
+class CV(Base):
+    __tablename__ = "cvs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    text: Mapped[str] = mapped_column(Text)
+    indexed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        CheckConstraint(
+            "(cv_id IS NOT NULL AND application_id IS NULL) "
+            "OR (cv_id IS NULL AND application_id IS NOT NULL)",
+            name="ck_chunks_one_owner_document",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    cv_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cvs.id", ondelete="CASCADE"), nullable=True
+    )
+    application_id: Mapped[int | None] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"), nullable=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(EmbeddingType)

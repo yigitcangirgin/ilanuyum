@@ -1,5 +1,6 @@
 """Shared fixtures: in-memory DB, TestClient, authenticated users, application factory."""
 
+import os
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -12,14 +13,25 @@ from sqlalchemy.pool import StaticPool
 
 import app.cache as cache
 import app.models  # noqa: F401  # tabloların Base'e kayıt olması için
+import app.routers.me as me_router
 import app.tasks as tasks
 from app.database import Base, get_db
 from app.main import app
 from app.worker import celery_app
+from tests.fakes import FakeEmbedder
 
 PASSWORD = "supersecret1"
 USER_EMAIL = "alice@example.com"
 OTHER_EMAIL = "bob@example.com"
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if os.environ.get("TEST_DATABASE_URL"):
+        return
+    skip_pg = pytest.mark.skip(reason="TEST_DATABASE_URL is not set")
+    for item in items:
+        if "pg" in item.keywords:
+            item.add_marker(skip_pg)
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -32,6 +44,18 @@ def celery_eager() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def fake_redis(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cache, "_client", fakeredis.FakeRedis(decode_responses=True))
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
+    embedder = FakeEmbedder()
+    monkeypatch.setattr(tasks, "embedder_factory", lambda: embedder)
+    return embedder
+
+
+@pytest.fixture(autouse=True)
+def queue_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(me_router, "ensure_queue", lambda: None)
 
 
 @pytest.fixture

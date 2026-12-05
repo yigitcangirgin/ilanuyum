@@ -5,15 +5,16 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from kombu.exceptions import OperationalError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
 from app.cache import cached_json, check_rate_limit, get_redis, invalidate_user
 from app.config import settings
 from app.deps import CurrentUser, DbSession
 from app.llm import llm_is_configured
 from app.match_status import MatchStatus, transition
-from app.models import Application, ApplicationStatus, MatchAnalysis
+from app.models import CV, Application, ApplicationStatus, Chunk, MatchAnalysis
 from app.schemas import (
+    CV_TEXT_MAX,
     ApplicationCreate,
     ApplicationRead,
     ApplicationUpdate,
@@ -22,7 +23,7 @@ from app.schemas import (
     SkillCount,
     StatsRead,
 )
-from app.tasks import extract_application_skills, run_match_analysis
+from app.tasks import extract_application_skills, index_application, run_match_analysis
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -36,11 +37,18 @@ def _to_columns(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def _queue_skill_extraction(application_id: int) -> None:
+def _queue_posting_jobs(db: DbSession, application_id: int) -> None:
+    db.execute(delete(Chunk).where(Chunk.application_id == application_id))
+    db.execute(update(Application).where(Application.id == application_id).values(indexed=False))
+    db.commit()
     try:
         extract_application_skills.delay(application_id)
     except OperationalError:
         extract_application_skills(application_id)
+    try:
+        index_application.delay(application_id)
+    except OperationalError:
+        pass
 
 
 def _get_owned(db: DbSession, user: CurrentUser, application_id: int) -> Application:
@@ -112,7 +120,7 @@ def create_application(payload: ApplicationCreate, db: DbSession, user: CurrentU
     db.commit()
     invalidate_user(get_redis(), user.id)
     if application.job_description:
-        _queue_skill_extraction(application.id)
+        _queue_posting_jobs(db, application.id)
     db.refresh(application)
     return application
 
@@ -131,7 +139,7 @@ def replace_application(
         setattr(application, field, value)
     db.commit()
     invalidate_user(get_redis(), user.id)
-    _queue_skill_extraction(application.id)
+    _queue_posting_jobs(db, application.id)
     db.refresh(application)
     return application
 
@@ -147,7 +155,7 @@ def update_application(
     db.commit()
     invalidate_user(get_redis(), user.id)
     if "job_description" in changes:
-        _queue_skill_extraction(application.id)
+        _queue_posting_jobs(db, application.id)
     db.refresh(application)
     return application
 
@@ -166,7 +174,7 @@ def delete_application(application_id: int, db: DbSession, user: CurrentUser) ->
     response_model=MatchRead,
     status_code=status.HTTP_202_ACCEPTED,
     responses={
-        422: {"description": "No job description on the application or in the request"},
+        422: {"description": "No job description, or neither an uploaded CV nor cv_text"},
         429: {"description": "Hourly match analysis limit reached"},
         503: {"description": "No LLM API key configured, or the job queue is unavailable"},
     },
@@ -187,6 +195,13 @@ def create_match_analysis(
             status_code=422,
             detail="Add a job_description to the application or send one in the request",
         )
+    cv_text = payload.cv_text
+    if cv_text is None:
+        uploaded = db.scalars(select(CV).where(CV.owner_id == user.id)).first()
+        if uploaded is None:
+            db.rollback()
+            raise HTTPException(status_code=422, detail="Upload a CV or send cv_text")
+        cv_text = uploaded.text[:CV_TEXT_MAX]
     retry_after = check_rate_limit(get_redis(), user.id, settings.match_rate_limit_per_hour)
     if retry_after is not None:
         db.rollback()
@@ -198,13 +213,13 @@ def create_match_analysis(
 
     analysis = MatchAnalysis(
         application_id=application.id,
-        cv_text=payload.cv_text,
+        cv_text=cv_text,
         model=settings.resolved_llm_model,
     )
     db.add(analysis)
     db.commit()
     if payload.job_description is not None:
-        _queue_skill_extraction(application.id)
+        _queue_posting_jobs(db, application.id)
 
     try:
         run_match_analysis.delay(analysis.id)

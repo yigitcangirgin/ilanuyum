@@ -27,3 +27,9 @@ def test_dashboard_has_skill_and_match_sections(client: TestClient) -> None:
         "match-result",
     ):
         assert f'id="{element_id}"' in html
+
+
+def test_dashboard_has_cv_and_ranking_sections(client: TestClient) -> None:
+    html = client.get("/app").text
+    for element_id in ("cv-form", "cv-status", "ranking", "ranking-empty"):
+        assert f'id="{element_id}"' in html
