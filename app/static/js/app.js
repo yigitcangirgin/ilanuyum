@@ -45,7 +45,9 @@ async function request(path, options = {}) {
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(path, { ...options, headers });
-  const isAuthCall = path.startsWith("/auth/login") || path.startsWith("/auth/register");
+  const isAuthCall = ["/auth/login", "/auth/register", "/auth/demo"].some((p) =>
+    path.startsWith(p),
+  );
   if (res.status === 401 && !isAuthCall) {
     clearToken();
     window.location.href = "/";
@@ -89,6 +91,23 @@ function initIndex() {
       showError(err, ex.message);
     }
   });
+
+  const demoButton = $("demo-button");
+  if (demoButton) {
+    demoButton.addEventListener("click", async () => {
+      const err = $("demo-error");
+      showError(err, "");
+      demoButton.disabled = true;
+      try {
+        const data = await request("/auth/demo", { method: "POST" });
+        setToken(data.access_token);
+        window.location.href = "/app";
+      } catch (ex) {
+        showError(err, ex.message);
+        demoButton.disabled = false;
+      }
+    });
+  }
 
   $("register-form").addEventListener("submit", async (e) => {
     e.preventDefault();

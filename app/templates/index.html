@@ -4,6 +4,13 @@
 <section class="hero">
   <h1>İlanUyum</h1>
   <p class="lead">Track every job application in one place: where you applied, where you stand, what is next.</p>
+  {% if demo_enabled %}
+  <div class="demo">
+    <button id="demo-button" class="btn btn-primary" type="button">Try the demo</button>
+    <p class="demo-note">Opens a private sandbox with sample job postings and a sample CV. Deleted after 24 hours.</p>
+    <p class="form-error" id="demo-error" role="alert" hidden></p>
+  </div>
+  {% endif %}
 </section>
 
 <div class="auth-grid">

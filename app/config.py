@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     match_rate_limit_per_hour: int = 10
     match_daily_limit: int = 0
     task_always_eager: bool = False
+    demo_enabled: bool = False
+    demo_hourly_limit: int = 30
 
     @property
     def resolved_llm_model(self) -> str:

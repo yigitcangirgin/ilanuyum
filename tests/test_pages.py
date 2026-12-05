@@ -33,3 +33,16 @@ def test_dashboard_has_cv_and_ranking_sections(client: TestClient) -> None:
     html = client.get("/app").text
     for element_id in ("cv-form", "cv-status", "ranking", "ranking-empty"):
         assert f'id="{element_id}"' in html
+
+
+def test_index_shows_demo_button_when_enabled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "demo_enabled", True)
+    assert 'id="demo-button"' in client.get("/").text
+
+
+def test_index_hides_demo_button_when_disabled(client: TestClient) -> None:
+    assert 'id="demo-button"' not in client.get("/").text
