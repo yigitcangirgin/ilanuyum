@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODELS = {
@@ -33,6 +34,15 @@ class Settings(BaseSettings):
     task_always_eager: bool = False
     demo_enabled: bool = False
     demo_hourly_limit: int = 30
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg_driver(cls, url: str) -> str:
+        # Hosted Postgres (e.g. Neon) gives postgresql:// URLs; the installed driver is psycopg 3.
+        for prefix in ("postgresql://", "postgres://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
 
     @property
     def resolved_llm_model(self) -> str:
