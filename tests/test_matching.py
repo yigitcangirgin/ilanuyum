@@ -13,7 +13,14 @@ from sqlalchemy import select
 
 import app.tasks as tasks
 from app.config import settings
-from app.llm import AnthropicClient, LLMError, OpenAIClient, build_llm_client
+from app.llm import (
+    QUOTA_MESSAGE,
+    AnthropicClient,
+    LLMError,
+    LLMQuotaError,
+    OpenAIClient,
+    build_llm_client,
+)
 from app.matching import SYSTEM_PROMPT, analyse_match, parse_match_result
 from app.models import Chunk, MatchAnalysis
 from app.schemas import CV_TEXT_MAX
@@ -317,8 +324,8 @@ def test_openai_client_request_and_response():
 
 @pytest.mark.parametrize("client_cls", [AnthropicClient, OpenAIClient])
 def test_clients_raise_llm_error_on_http_error(client_cls):
-    client = client_cls("k", "m", transport=_transport(429, {"error": "rate limited"}, []))
-    with pytest.raises(LLMError, match="429"):
+    client = client_cls("k", "m", transport=_transport(500, {"error": "server error"}, []))
+    with pytest.raises(LLMError, match="500"):
         client.complete("sys", "hello")
 
 
@@ -669,3 +676,21 @@ def test_build_llm_client_passes_base_url_and_json_mode(monkeypatch):
     assert isinstance(client, OpenAIClient)
     assert client.url == "https://example.test/v1/chat/completions"
     assert client.json_mode is False
+
+
+def test_post_json_429_raises_quota_error():
+    client = OpenAIClient("k", "m", transport=_transport(429, {"error": "quota"}, []))
+    with pytest.raises(LLMQuotaError, match="quota is used up"):
+        client.complete("s", "u")
+
+
+def test_quota_error_fails_without_retry(client, auth_headers, make_application, use_llm):
+    fake = use_llm(LLMQuotaError(QUOTA_MESSAGE), VALID_ANSWER)
+    application = make_application(auth_headers, job_description=JOB)
+
+    match_id = _match(client, auth_headers, application["id"]).json()["id"]
+
+    body = _get(client, auth_headers, application["id"], match_id).json()
+    assert body["status"] == "failed"
+    assert body["error"] == QUOTA_MESSAGE
+    assert len(fake.calls) == 1

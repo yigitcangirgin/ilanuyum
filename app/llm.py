@@ -13,8 +13,18 @@ MAX_OUTPUT_TOKENS = 2048
 TRUNCATED = "the model's answer was cut off by the output token limit"
 
 
+QUOTA_MESSAGE = (
+    "The free daily analysis quota is used up. "
+    "Free matching still works; try the analysis again tomorrow."
+)
+
+
 class LLMError(Exception):
     """The provider failed or returned something unusable."""
+
+
+class LLMQuotaError(LLMError):
+    """The provider refused the call because a rate limit or quota is used up."""
 
 
 class LLMClient(Protocol):
@@ -118,6 +128,8 @@ def _post_json(http: httpx.Client, url: str, payload: dict) -> dict:
         response = http.post(url, json=payload)
     except httpx.HTTPError as exc:
         raise LLMError(f"could not reach the LLM provider: {exc.__class__.__name__}") from exc
+    if response.status_code == 429:
+        raise LLMQuotaError(QUOTA_MESSAGE)
     if response.status_code != 200:
         raise LLMError(f"LLM provider returned HTTP {response.status_code}")
     try:
