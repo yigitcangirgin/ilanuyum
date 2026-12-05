@@ -1,10 +1,26 @@
 """Requirement coverage score between a job posting and a CV."""
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
 
+from app.chunking import is_heading
+from app.skills import SKILL_PATTERNS, extract
+
 COVER_THRESHOLD = 0.55
+
+_I = re.IGNORECASE
+# Lines that describe the job, the team or the company rather than what the candidate needs.
+_NOT_REQUIREMENT = re.compile(
+    r"^(?:we|we're|our|wij|onze|ons|wir|unser\w*|"
+    r"you will|you'll|je gaat|jij gaat|du wirst|"
+    r"(?:you|je|jij|du)\s+(?!have\b|bring\b|are\b|know\b|speak\b|can\b|hold\b|"
+    r"hebt\b|heb\b|bent\b|beschikt\b|spreekt\b|kent\b|kunt\b|"
+    r"hast\b|bist\b|bringst\b|verfügst\b|sprichst\b|kennst\b|kannst\b)\w+)\b",
+    _I,
+)
+_ANY_OF = re.compile(r"\b(?:or|oder|veya|ya da)\b", _I)
 
 
 @dataclass(frozen=True)
@@ -37,28 +53,58 @@ def best_similarities(rows: list[list[float]], others: list[list[float]]) -> lis
     return [float(v) for v in sims.max(axis=1)]
 
 
+def is_requirement(text: str) -> bool:
+    return not is_heading(text) and _NOT_REQUIREMENT.match(text) is None
+
+
+def _skill_match(requirement: str, cv_skills: dict[str, list[int]]) -> list[int] | None:
+    """CV chunk indexes naming the requirement's skills, or None if the CV lacks them."""
+    named = extract(requirement).skills
+    if not named:
+        return None
+    found = [name for name in named if name in cv_skills]
+    enough = found if _ANY_OF.search(requirement) else len(found) == len(named)
+    if not enough:
+        return None
+    return sorted({i for name in found for i in cv_skills[name]})
+
+
 def coverage(
     requirements: list[tuple[str, list[float]]],
     cv: list[tuple[str, list[float]]],
     threshold: float = COVER_THRESHOLD,
 ) -> Coverage:
+    """Share of posting requirements the CV covers.
+
+    A requirement is covered when a CV chunk is semantically close to it or when the CV
+    names the skills it asks for (any of them for "X or Y", all of them otherwise). A
+    requirement that asks for N years of experience also needs the CV to state N years.
+    """
+    requirements = [r for r in requirements if is_requirement(r[0])]
     if not requirements or not cv:
         return Coverage(0, 0, len(requirements), [])
-    reqs = _unit(np.array([v for _, v in requirements], dtype=float))
-    chunks = _unit(np.array([v for _, v in cv], dtype=float))
-    sims = reqs @ chunks.T
-    best = sims.argmax(axis=1)
-    best_sim = sims.max(axis=1)
-    evidence = [
-        Evidence(
-            requirements[i][0],
-            cv[int(best[i])][0],
-            float(best_sim[i]),
-            bool(best_sim[i] >= threshold),
-        )
-        for i in range(len(requirements))
-    ]
-    evidence.sort(key=lambda e: e.similarity, reverse=True)
-    covered = int((best_sim >= threshold).sum())
+    sims = (
+        _unit(np.array([v for _, v in requirements], dtype=float))
+        @ _unit(np.array([v for _, v in cv], dtype=float)).T
+    )
+    cv_skills: dict[str, list[int]] = {}
+    for i, (text, _) in enumerate(cv):
+        for name, pattern in SKILL_PATTERNS.items():
+            if pattern.search(text):
+                cv_skills.setdefault(name, []).append(i)
+    cv_years = extract("\n".join(text for text, _ in cv)).experience_years or 0
+
+    evidence = []
+    for i, (text, _) in enumerate(requirements):
+        best = int(sims[i].argmax())
+        covered = bool(sims[i, best] >= threshold)
+        if (hits := _skill_match(text, cv_skills)) is not None:
+            covered = True
+            best = max(hits, key=lambda j: sims[i, j])
+        if (years := extract(text).experience_years) is not None and cv_years < years:
+            covered = False
+        evidence.append(Evidence(text, cv[best][0], float(sims[i, best]), covered))
+    evidence.sort(key=lambda e: (e.covered, e.similarity), reverse=True)
+    covered_count = sum(e.covered for e in evidence)
     total = len(requirements)
-    return Coverage(round(100 * covered / total), covered, total, evidence)
+    return Coverage(round(100 * covered_count / total), covered_count, total, evidence)

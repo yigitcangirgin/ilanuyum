@@ -167,15 +167,24 @@ How it works:
 paid service:
 
 1. **Chunking.** The CV and each job description are split into short sentences and lines
-   (15 to 500 characters), and duplicates are dropped.
+   (15 to 500 characters). Duplicates and section headings such as `TECHNICAL SKILLS` or
+   `What you will bring:` are dropped.
 2. **Local embeddings.** A worker turns every chunk into a 384-dimension vector with a
    multilingual sentence model (`paraphrase-multilingual-MiniLM-L12-v2`, run on CPU through
    fastembed). The model is downloaded once (~220 MB) and cached; in Docker it lives in the
    `models` volume.
-3. **Coverage score.** Each posting requirement is compared with every CV chunk by cosine
-   similarity. A requirement counts as covered when its best CV chunk scores at least 0.55. The
-   score is the percentage of covered requirements, and the best requirement and CV sentence
-   pairs are returned as evidence.
+3. **Coverage score.** Lines that describe the job or the company rather than the candidate
+   ("You work with...", "You will build...", "We offer...") are not counted as requirements.
+   Each remaining requirement is compared with every CV chunk by cosine similarity, and it
+   counts as covered when:
+   - its best CV chunk scores at least 0.55, **or**
+   - the CV names the skills it asks for, found with the same rules as the skill extractor
+     (any of them for "Java, C# or Python", all of them otherwise),
+   - **and**, if it asks for N years of experience, the CV states at least N years (a degree
+     with dates does not count).
+
+   The score is the percentage of covered requirements, and the requirement and CV sentence
+   pairs are returned as evidence, covered ones first.
 
 The same CV chunks are passed to the LLM analysis as cited evidence, so `POST
 /applications/{id}/match` can be called without `cv_text` and uses the uploaded CV.

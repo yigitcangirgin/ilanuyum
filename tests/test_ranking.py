@@ -66,3 +66,60 @@ def test_evidence_marks_covered_at_the_threshold_boundary():
     assert below.evidence[0].covered is False
     assert at.covered == 1
     assert below.covered == 0
+
+
+FAR = [1.0, 0.0]
+NEAR = [0.0, 1.0]
+CV_LANGUAGES = "Languages: Python, SQL, C#, JavaScript (basic), HTML/CSS"
+
+
+def test_named_skill_in_the_cv_covers_a_requirement_with_low_similarity():
+    req = "Knowledge of Java, C#, TypeScript or Python"
+    result = coverage([(req, FAR)], [(CV_LANGUAGES, NEAR), ("Built a REST API", FAR)])
+    assert result.covered == 1
+    assert result.evidence[0].covered is True
+    assert result.evidence[0].cv_text == CV_LANGUAGES
+
+
+def test_all_named_skills_are_needed_without_or():
+    req = "Experience with Python and Kubernetes"
+    result = coverage([(req, FAR)], [(CV_LANGUAGES, NEAR)])
+    assert result.covered == 0
+
+
+def test_years_requirement_is_not_covered_by_a_degree():
+    req = "7+ years of software development experience"
+    degree = "B.Sc. Software Engineering – Example University (2020 – 2024)"
+    result = coverage([(req, NEAR)], [(degree, NEAR)])
+    assert result.covered == 0
+    assert result.evidence[0].covered is False
+
+
+def test_years_requirement_is_covered_when_the_cv_states_enough_years():
+    req = "3+ years of Python experience"
+    result = coverage([(req, FAR)], [("5 years of backend development with Python", NEAR)])
+    assert result.covered == 1
+
+
+def test_responsibility_and_company_lines_are_not_requirements():
+    reqs = [
+        ("You work directly with product managers and designers", FAR),
+        ("You will build our matching engine", FAR),
+        ("We offer a hybrid working model", FAR),
+        ("You have experience with Python", NEAR),
+    ]
+    result = coverage(reqs, [("Python backend projects", NEAR)])
+    assert result.total == 1
+    assert result.covered == 1
+    assert result.score == 100
+
+
+def test_heading_lines_are_not_requirements():
+    result = coverage([("REQUIREMENTS", NEAR), ("Python", NEAR)], [("Python", NEAR)])
+    assert result.total == 1
+
+
+def test_covered_evidence_comes_first():
+    reqs = [("Knowledge of C#", FAR), ("Mentoring people", [0.9, 0.4])]
+    result = coverage(reqs, [(CV_LANGUAGES, NEAR)])
+    assert [e.covered for e in result.evidence] == [True, False]
