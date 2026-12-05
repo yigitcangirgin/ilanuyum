@@ -72,3 +72,16 @@ def test_empty_text_has_no_chunks():
 
 def test_inline_separators_keep_the_line():
     assert split_into_chunks("Python · SQL · Docker · AWS") == ["Python · SQL · Docker · AWS"]
+
+
+def test_section_headings_are_not_chunks():
+    text = (
+        "TECHNICAL SKILLS\n"
+        "Languages: Python, SQL, C#, JavaScript (basic), HTML/CSS\n"
+        "What you will bring:\n"
+        "SQL, AWS, GCP, CI/CD PIPELINES\n"
+    )
+    assert split_into_chunks(text) == [
+        "Languages: Python, SQL, C#, JavaScript (basic), HTML/CSS",
+        "SQL, AWS, GCP, CI/CD PIPELINES",
+    ]
