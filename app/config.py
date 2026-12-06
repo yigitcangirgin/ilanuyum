@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODELS = {
@@ -22,12 +23,29 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
+    llm_base_url: str | None = None
+    llm_json_mode: bool = True
     llm_timeout_seconds: float = 30.0
+
+    embedding_provider: Literal["local", "gemini"] = "local"
+    gemini_api_key: str | None = None
 
     broker_url: str = "amqp://guest:guest@localhost:5672//"
     redis_url: str = "redis://localhost:6379/0"
     match_rate_limit_per_hour: int = 10
+    match_daily_limit: int = 0
     task_always_eager: bool = False
+    demo_enabled: bool = False
+    demo_hourly_limit: int = 30
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg_driver(cls, url: str) -> str:
+        # Hosted Postgres (e.g. Neon) gives postgresql:// URLs; the installed driver is psycopg 3.
+        for prefix in ("postgresql://", "postgres://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
 
     @property
     def resolved_llm_model(self) -> str:

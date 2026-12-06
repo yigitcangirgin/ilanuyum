@@ -7,7 +7,13 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from kombu.exceptions import OperationalError
 from sqlalchemy import delete, func, select, update
 
-from app.cache import cached_json, check_rate_limit, get_redis, invalidate_user
+from app.cache import (
+    cached_json,
+    check_global_limit,
+    check_rate_limit,
+    get_redis,
+    invalidate_user,
+)
 from app.config import settings
 from app.deps import CurrentUser, DbSession
 from app.llm import llm_is_configured
@@ -208,6 +214,14 @@ def create_match_analysis(
         raise HTTPException(
             status_code=429,
             detail="Too many match analyses, try again later",
+            headers={"Retry-After": str(retry_after)},
+        )
+    retry_after = check_global_limit(get_redis(), "match", settings.match_daily_limit, 86400)
+    if retry_after is not None:
+        db.rollback()
+        raise HTTPException(
+            status_code=429,
+            detail="The demo's daily analysis limit is reached, try again tomorrow",
             headers={"Retry-After": str(retry_after)},
         )
 

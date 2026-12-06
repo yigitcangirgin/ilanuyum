@@ -66,3 +66,13 @@ def test_evidence_marks_covered_at_the_threshold_boundary():
     assert below.evidence[0].covered is False
     assert at.covered == 1
     assert below.covered == 0
+
+
+def test_threshold_follows_the_embedding_provider(monkeypatch):
+    from app.config import settings
+    from app.ranking import GEMINI_COVER_THRESHOLD, cover_threshold
+
+    monkeypatch.setattr(settings, "embedding_provider", "local")
+    assert cover_threshold() == COVER_THRESHOLD
+    monkeypatch.setattr(settings, "embedding_provider", "gemini")
+    assert cover_threshold() == GEMINI_COVER_THRESHOLD == 0.835

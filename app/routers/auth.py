@@ -7,6 +7,9 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.cache import check_global_limit, get_redis
+from app.config import settings
+from app.demo import create_demo_user, purge_expired_demo_users
 from app.deps import CurrentUser, DbSession
 from app.models import User
 from app.schemas import Token, UserCreate, UserRead
@@ -38,6 +41,22 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession) 
     user = db.scalars(select(User).where(User.email == email)).first()
     if user is None or not verify_password(form.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password")
+    return Token(access_token=create_access_token(str(user.id)))
+
+
+@router.post("/demo", response_model=Token)
+def demo(db: DbSession) -> Token:
+    if not settings.demo_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    retry_after = check_global_limit(get_redis(), "demo", settings.demo_hourly_limit, 3600)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many demo sessions right now, try again later",
+            headers={"Retry-After": str(retry_after)},
+        )
+    purge_expired_demo_users(db)
+    user = create_demo_user(db)
     return Token(access_token=create_access_token(str(user.id)))
 
 
