@@ -277,6 +277,15 @@ def test_parse_rejects_bad_answers(raw):
         parse_match_result(raw)
 
 
+def test_the_model_is_told_the_language_first_and_last():
+    llm = FakeLLM(json.dumps({"language": "English", **VALID_ANSWER}))
+    result = analyse_match(llm, "cv", "job", "Dev", "Acme")
+    system, user = llm.calls[0]
+    assert system.index('"language"') < system.index('"score"')
+    assert user.endswith("Write the answer in the language of the job posting.")
+    assert result.summary
+
+
 def test_analyse_match_gives_up_after_two_bad_answers():
     fake = FakeLLM("nope", "still nope")
     with pytest.raises(LLMError):
