@@ -3,7 +3,9 @@
 import { request } from "../api.js";
 import { $, showError } from "../dom.js";
 import { POLL_LIMIT, wait } from "../polling.js";
-import { loadRanking } from "./matches.js";
+
+// Reloads every view that depends on the CV; set by initCv.
+let refresh = async () => {};
 
 function showCvStatus(text, failed = false) {
   const box = $("cv-status");
@@ -41,7 +43,7 @@ async function pollCv() {
     if (id !== cvPollId) return;
     renderCv(cv);
     if (!cv || cv.indexed) {
-      await loadRanking();
+      await refresh();
       return;
     }
     await wait();
@@ -93,13 +95,14 @@ async function onCvDelete() {
     await request("/me/cv", { method: "DELETE" });
     cvPollId += 1;
     renderCv(null);
-    await loadRanking();
+    await refresh();
   } catch (ex) {
     showError($("cv-error"), ex.message);
   }
 }
 
-export function initCv() {
+export function initCv(onChange) {
+  refresh = onChange;
   $("cv-form").addEventListener("submit", onCvUpload);
   $("cv-delete").addEventListener("click", onCvDelete);
 }

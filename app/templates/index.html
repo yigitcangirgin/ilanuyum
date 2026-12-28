@@ -96,15 +96,18 @@
       <p>If the pair is similar enough, or the CV names the skill the line asks for, the requirement counts as covered. A short line that only names skills your CV lacks stays a gap. A line that asks for years of experience also needs those years in the CV. The score is the covered share: here 2 of 4, so 50%.</p>
       <p>Every covered requirement shows the CV line behind it, so you can disagree with it.</p>
     </div>
-    <figure class="similarity">
+    <figure class="similarity" id="similarity">
       <figcaption>Similarity between the example posting and CV above</figcaption>
-      <ul>
-        <li><span class="sim-name">REST APIs with Python and FastAPI</span><span class="sim-value">0.75</span><span class="sim-track"></span></li>
-        <li><span class="sim-name">Shipment tracking experience</span><span class="sim-value">0.59</span><span class="sim-track"></span></li>
-        <li class="sim-gap"><span class="sim-name">Kubernetes deployments</span><span class="sim-value">0.23</span><span class="sim-track"></span></li>
-        <li class="sim-gap"><span class="sim-name">Kafka event streaming</span><span class="sim-value">0.18</span><span class="sim-track"></span></li>
+      <ul class="legend"><li>Covered</li><li class="is-gap">Gap</li></ul>
+      <p class="sim-cut" aria-hidden="true"><span>Cut-off 0.55</span></p>
+      <ul class="sim-plot">
+        <li><span class="sim-name">REST APIs with Python and FastAPI</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.75</span></span></li>
+        <li><span class="sim-name">Shipment tracking experience</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.59</span></span></li>
+        <li class="is-gap"><span class="sim-name">Kubernetes deployments</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.23</span></span></li>
+        <li class="is-gap"><span class="sim-name">Kafka event streaming</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.18</span></span></li>
       </ul>
-      <p class="sim-note">The vertical line is the cut-off, 0.55. Measured with the open multilingual MiniLM model that a local install uses.{% if hosted_embeddings %} This site uses Gemini embeddings, which have their own cut-off.{% endif %}</p>
+      <div class="sim-axis" aria-hidden="true"><span>0</span><span>0.25</span><span>0.5</span><span>0.75</span><span>1</span></div>
+      <p class="sim-note">The dashed line is the cut-off, 0.55. Measured with the open multilingual MiniLM model that a local install uses.{% if hosted_embeddings %} This site uses Gemini embeddings, which have their own cut-off.{% endif %}</p>
     </figure>
   </div>
 </section>

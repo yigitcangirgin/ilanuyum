@@ -2,6 +2,7 @@
 
 import { jsonOptions, request } from "../api.js";
 import { $, el, showError, tagList } from "../dom.js";
+import { countTo, reveal, setShare } from "../motion.js";
 import { POLL_LIMIT, wait } from "../polling.js";
 
 const MATCH_LABELS = {
@@ -33,6 +34,8 @@ function showMatchStatus(status, detail) {
 
 function renderMatch(match) {
   $("match-score").textContent = match.score;
+  setShare($("match-meter"), match.score / 100);
+  reveal($("match-result"), () => countTo($("match-score"), match.score, 0));
   $("match-summary").textContent = match.summary;
   $("match-matched").replaceChildren(...tagList(match.matched_skills, "tag-matched").children);
   $("match-missing").replaceChildren(...tagList(match.missing_skills, "tag-missing").children);

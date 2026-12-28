@@ -22,6 +22,7 @@
     <p>Each requirement is compared with every line of your CV by meaning and by the skills it names. <span class="hl">Highlighted</span> requirements have a CV line that covers them, shown beside them. <span class="gap">Underlined</span> ones do not. The percentage is the covered share. Lines that only describe the company are left out.</p>
     <p>Treat it as a way to sort postings, not as a verdict. If a skill you have is marked as not found, try describing it in a full sentence in your CV.</p>
   </details>
+  <p id="ranking-summary" class="summary" hidden></p>
   <ol id="ranking" class="ranking"></ol>
   <div id="ranking-empty" class="empty" hidden>
     <p id="ranking-message"></p>
@@ -36,13 +37,32 @@
     <button id="add-open" class="btn btn-primary" type="button">Add application</button>
   </div>
   <p class="view-intro">Every job you applied for and where it stands. Add the job description to have it matched against your CV.</p>
-  <dl class="stats" aria-label="Statistics">
-    <div class="stat"><dt>Total</dt><dd id="stat-total">0</dd></div>
-    <div class="stat stat-applied"><dt>Applied</dt><dd id="stat-applied">0</dd></div>
-    <div class="stat stat-interview"><dt>Interview</dt><dd id="stat-interview">0</dd></div>
-    <div class="stat stat-offer"><dt>Offer</dt><dd id="stat-offer">0</dd></div>
-    <div class="stat stat-rejected"><dt>Rejected</dt><dd id="stat-rejected">0</dd></div>
-  </dl>
+  <div class="overview">
+    <section class="panel" aria-labelledby="status-title">
+      <h2 id="status-title">Status</h2>
+      <p class="chart-note">Share of all saved applications</p>
+      <div id="status-chart">
+        <div class="status-bar" aria-hidden="true">
+          <span id="bar-applied"></span><span id="bar-interview"></span><span id="bar-offer"></span><span id="bar-rejected"></span>
+        </div>
+      </div>
+      <dl class="stats">
+        <div class="stat stat-applied"><dt>Applied</dt><dd id="stat-applied">0</dd><dd id="share-applied" class="stat-share">0%</dd></div>
+        <div class="stat stat-interview"><dt>Interview</dt><dd id="stat-interview">0</dd><dd id="share-interview" class="stat-share">0%</dd></div>
+        <div class="stat stat-offer"><dt>Offer</dt><dd id="stat-offer">0</dd><dd id="share-offer" class="stat-share">0%</dd></div>
+        <div class="stat stat-rejected"><dt>Rejected</dt><dd id="stat-rejected">0</dd><dd id="share-rejected" class="stat-share">0%</dd></div>
+        <div class="stat stat-total"><dt>Total</dt><dd id="stat-total">0</dd></div>
+      </dl>
+    </section>
+    <section class="panel" aria-labelledby="skills-title">
+      <h2 id="skills-title">Most requested skills</h2>
+      <p id="skills-takeaway" class="chart-note" hidden></p>
+      <ol id="skill-stats" class="bars"></ol>
+      <ul id="skills-legend" class="legend" hidden><li>In your CV</li><li class="is-gap">Not in your CV</li></ul>
+      <p id="skill-others" class="chart-note" hidden></p>
+      <p id="skills-empty" class="empty" hidden>Add job descriptions to see which skills come up most.</p>
+    </section>
+  </div>
   <div class="filter">
     <label for="status-filter">Show</label>
     <select id="status-filter">
@@ -61,12 +81,6 @@
     <tbody id="app-rows"></tbody>
   </table>
   <p id="empty-msg" class="empty" hidden>No applications here yet.</p>
-
-  <section class="skills-panel" aria-labelledby="skills-title">
-    <h2 id="skills-title">Most requested skills</h2>
-    <ul id="skill-stats" class="tags"></ul>
-    <p id="skills-empty" class="empty" hidden>Add job descriptions to see which skills come up most.</p>
-  </section>
 </section>
 
 <section class="view view-narrow" id="view-cv" aria-labelledby="cv-title" hidden>
@@ -115,6 +129,7 @@
       <p id="match-placeholder" class="empty">Choose an application to get a score, the matched and missing skills, and suggested edits.</p>
       <div id="match-result" class="match-result" hidden>
         <p class="score"><span id="match-score"></span><span class="score-max">/100</span></p>
+        <div id="match-meter" class="meter" aria-hidden="true"><span class="bar"></span><span class="meter-mark meter-partial">Partial, 50</span><span class="meter-mark meter-strong">Strong, 80</span></div>
         <p id="match-summary"></p>
         <h2>Matched</h2>
         <ul id="match-matched" class="tags"></ul>

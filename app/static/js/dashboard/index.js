@@ -51,7 +51,7 @@ if (!getToken()) {
   });
   $("logout-btn").addEventListener("click", logout);
   initApplications(refresh);
-  initCv();
+  initCv(refresh);
   initAnalysis();
   showUser();
   refresh();

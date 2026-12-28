@@ -78,7 +78,7 @@ def test_example_similarities_agree_with_the_cutoff(client: TestClient) -> None:
     from app.ranking import COVER_THRESHOLD
 
     html = client.get("/").text
-    values = re.findall(r'<li( class="sim-gap")?>.*?sim-value">([\d.]+)<', html)
+    values = re.findall(r'<li( class="is-gap")?>.*?sim-value">([\d.]+)<', html)
     assert len(values) == 4
     assert all((float(value) < COVER_THRESHOLD) == bool(gap) for gap, value in values)
     assert f"cut-off, {COVER_THRESHOLD}" in html

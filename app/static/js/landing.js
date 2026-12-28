@@ -2,6 +2,7 @@
 
 import { getToken, jsonOptions, request, setToken } from "./api.js";
 import { $, showError } from "./dom.js";
+import { reveal } from "./motion.js";
 
 const NARROW = window.matchMedia("(max-width: 640px)");
 
@@ -48,6 +49,8 @@ async function login(email, password) {
 }
 
 if (getToken()) window.location.href = "/app";
+
+reveal($("similarity"));
 
 document.fonts.ready.then(() => new ResizeObserver(drawWires).observe($("papers")));
 

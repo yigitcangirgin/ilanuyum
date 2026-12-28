@@ -163,3 +163,55 @@ def test_nothing_overflows(page: Page, width: int) -> None:
     for view in VIEWS:
         page.goto(f"/app#{view}")
         assert_fits(page)
+
+
+def bar_widths(page: Page) -> list[float]:
+    page.evaluate("Promise.allSettled(document.getAnimations().map((a) => a.finished))")
+    return page.locator("#status-chart .status-bar span").evaluate_all(
+        "(parts) => parts.map((part) => part.getBoundingClientRect().width)"
+    )
+
+
+def test_status_chart_follows_a_status_change(page: Page) -> None:
+    register(page)
+    add_posting(page)
+    expect(page.locator("#stat-applied")).to_have_text("1")
+    applied, interview, _, _ = bar_widths(page)
+    assert applied > 100 and interview < 1
+
+    page.locator("#app-rows tr").get_by_role("combobox").select_option("interview")
+    expect(page.locator("#stat-interview")).to_have_text("1")
+    applied, interview, _, _ = bar_widths(page)
+    assert applied < 1 and interview > 100
+
+
+def test_charts_end_on_their_real_values(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("button", name="Try the demo").click()
+    item = page.locator(".rank-item").last
+    item.scroll_into_view_if_needed()
+    expect(item).not_to_have_class(re.compile("waiting"))
+    blocks = item.locator(".coverage span")
+    covered = item.locator(".coverage .covered").count()
+    share = round(100 * covered / blocks.count())
+    expect(item.locator(".rank-score")).to_have_text(f"{share}%")
+
+
+def test_charts_are_complete_without_motion(page: Page) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    page.goto("/")
+    page.get_by_role("button", name="Try the demo").click()
+    expect(page.locator(".rank-item")).to_have_count(5)
+    expect(page.locator(".waiting")).to_have_count(0)
+
+
+def test_skill_chart_names_the_postings(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("button", name="Try the demo").click()
+    expect(page.locator(".rank-item")).to_have_count(5)
+    open_view(page, "Applications")
+    row = page.locator("#skill-stats").get_by_role("button", name="Java")
+    expect(row).to_contain_text("not in your CV")
+    row.focus()
+    expect(row.locator(".tip")).to_have_text("Asked for by Ferro Systems")
+    expect(row.locator(".tip")).to_be_visible()
