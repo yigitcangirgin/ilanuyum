@@ -632,3 +632,14 @@ def test_skill_stats_are_per_user(
 
 def test_skill_stats_require_authentication(client: TestClient) -> None:
     assert client.get("/applications/skills/stats").status_code == 401
+
+
+def test_removing_a_description_keeps_the_skill_stats_working(
+    client, auth_headers, make_application
+):
+    application = make_application(auth_headers, job_description="Python and Docker in production")
+    url = f"/applications/{application['id']}"
+    client.patch(url, headers=auth_headers, json={"job_description": None})
+    response = client.get("/applications/skills/stats", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json() == []

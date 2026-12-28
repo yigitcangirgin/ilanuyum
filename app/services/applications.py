@@ -85,7 +85,7 @@ def skill_stats(db: Session, user: User) -> list[SkillCount]:
                 Application.owner_id == user.id, Application.skills.is_not(None)
             )
         ).all()
-        counts = Counter(skill for skills in rows for skill in skills)
+        counts = Counter(skill for skills in rows for skill in skills or [])
         ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
         return [{"skill": skill, "count": count} for skill, count in ranked]
 

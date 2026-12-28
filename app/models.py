@@ -55,7 +55,7 @@ class Application(Base):
     applied_at: Mapped[date] = mapped_column(Date, default=date.today)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     job_description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    skills: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    skills: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     experience_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
     seniority: Mapped[str | None] = mapped_column(String(10), nullable=True)
     indexed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
