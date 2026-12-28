@@ -2,7 +2,7 @@
 # Secret values are entered in the Render dashboard (sync: false), never committed.
 services:
   - type: web
-    name: ilanuyum
+    name: linefit
     runtime: docker
     plan: free
     region: frankfurt
