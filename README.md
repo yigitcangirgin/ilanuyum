@@ -5,7 +5,7 @@
 A job application tracker that shows which requirements of a posting your CV covers, line by line:
 a clean REST API (FastAPI) with a small, dependency-free web UI. Formerly called İlanUyum.
 
-**Live demo:** <https://ilanuyum.onrender.com>. Click "Try the demo" to get your own sandbox
+**Live demo:** <https://linefit.onrender.com>. Click "Try the demo" to get your own sandbox
 with five sample postings and a sample CV, no sign-up needed. It runs on a free instance that
 sleeps when idle, so the first request can take about a minute.
 
