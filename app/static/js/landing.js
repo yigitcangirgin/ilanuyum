@@ -1,7 +1,10 @@
-// Landing page: the example papers, demo, registration and login.
+// Landing page: the example papers and the demo.
 
-import { getToken, jsonOptions, request, setToken } from "./api.js";
+import { initAccount } from "./account.js";
+import { getToken, request, setToken } from "./api.js";
 import { $, showError } from "./dom.js";
+import { reveal } from "./motion.js";
+import { initTrace } from "./trace.js";
 
 const NARROW = window.matchMedia("(max-width: 640px)");
 
@@ -40,61 +43,31 @@ function drawWires() {
   }
 }
 
-async function login(email, password) {
-  const form = new URLSearchParams({ username: email, password });
-  const data = await request("/auth/login", { method: "POST", body: form });
-  setToken(data.access_token);
-  window.location.href = "/app";
-}
-
 if (getToken()) window.location.href = "/app";
+
+reveal($("similarity"));
 
 document.fonts.ready.then(() => new ResizeObserver(drawWires).observe($("papers")));
 
-$("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!e.target.reportValidity()) return;
-  const err = $("login-error");
-  showError(err, "");
-  const fd = new FormData(e.target);
-  try {
-    await login(fd.get("username"), fd.get("password"));
-  } catch (ex) {
-    showError(err, ex.message);
-  }
-});
+initAccount();
+initTrace();
 
-const demoButton = $("demo-button");
-if (demoButton) {
-  demoButton.addEventListener("click", async () => {
-    const err = $("demo-error");
-    showError(err, "");
-    demoButton.disabled = true;
-    demoButton.textContent = "Preparing your demo…";
+for (const button of document.querySelectorAll("[data-demo]")) {
+  const label = button.textContent;
+  const error = $(button.dataset.demo);
+  button.disabled = false;
+  button.addEventListener("click", async () => {
+    showError(error, "");
+    button.disabled = true;
+    button.textContent = "Preparing your demo…";
     try {
       const data = await request("/auth/demo", { method: "POST" });
       setToken(data.access_token);
       window.location.href = "/app";
     } catch (ex) {
-      showError(err, ex.message);
-      demoButton.disabled = false;
-      demoButton.textContent = "Try the demo";
+      showError(error, ex.message);
+      button.disabled = false;
+      button.textContent = label;
     }
   });
 }
-
-$("register-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!e.target.reportValidity()) return;
-  const err = $("register-error");
-  showError(err, "");
-  const fd = new FormData(e.target);
-  const email = fd.get("email");
-  const password = fd.get("password");
-  try {
-    await request("/auth/register", jsonOptions("POST", { email, password }));
-    await login(email, password);
-  } catch (ex) {
-    showError(err, ex.message);
-  }
-});

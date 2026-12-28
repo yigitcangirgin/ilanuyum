@@ -13,10 +13,10 @@
   <div class="container hero-grid">
     <div class="hero-copy">
       <h1>Does your CV <mark>say so?</mark></h1>
-      <p class="lead">Linefit takes a job posting, highlights every requirement your CV backs up with a real sentence, and underlines the ones it doesn’t.</p>
+      <p class="lead">Linefit takes a job posting, highlights every requirement your CV covers, shows the line that covers it, and underlines the ones it doesn’t.</p>
       <div class="hero-actions">
         {% if demo_enabled %}
-        <button id="demo-button" class="btn btn-marker" type="button">Try the demo</button>
+        <button id="demo-button" class="btn btn-marker" type="button" data-demo="demo-error" disabled>Try the demo</button>
         <a class="hero-link" href="#register-title">Create an account</a>
         {% else %}
         <a class="btn btn-marker" href="#register-title">Create an account</a>
@@ -58,32 +58,74 @@
 
 <section class="container how" id="how" aria-labelledby="how-title">
   <h2 id="how-title">From posting to answer</h2>
+  <figure class="frame">
+    <div class="frame-window" aria-hidden="true">
+      <div class="frame-bar"><span class="brand"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M3 5h9c14 0 2 14 16 14h9" /></svg>Linefit</span><span class="on">Matches</span><span>Applications</span><span>CV</span><span>AI analysis</span></div>
+      <div class="frame-body">
+        <div class="rank-item">
+          <div class="rank-head">
+            <p class="rank-score">100<span class="rank-percent">%</span></p>
+            <div class="rank-title"><strong>Northwind Logistics</strong><p>Junior Python Backend Developer</p></div>
+            <div class="rank-progress"><p class="rank-meta">5 of 5 requirements covered</p><div class="coverage"><span class="covered"></span><span class="covered"></span><span class="covered"></span><span class="covered"></span><span class="covered"></span></div></div>
+          </div>
+        </div>
+        <div class="rank-item">
+          <div class="rank-head">
+            <p class="rank-score">75<span class="rank-percent">%</span></p>
+            <div class="rank-title"><strong>Quanta Analytics</strong><p>Junior Data Engineer</p></div>
+            <div class="rank-progress"><p class="rank-meta">3 of 4 requirements covered</p><div class="coverage"><span class="covered"></span><span class="covered"></span><span class="covered"></span><span></span></div></div>
+          </div>
+        </div>
+        <div class="rank-item">
+          <div class="rank-head">
+            <p class="rank-score">50<span class="rank-percent">%</span></p>
+            <div class="rank-title"><strong>Brightleaf Health</strong><p>Backend Engineer (Django)</p></div>
+            <div class="rank-progress"><p class="rank-meta">2 of 4 requirements covered</p><div class="coverage"><span class="covered"></span><span class="covered"></span><span></span><span></span></div></div>
+          </div>
+          <div class="rank-body">
+            <ul class="evidence">
+              <li><div><span class="hl">Build features in Django and Django REST Framework</span></div><p class="evidence-cv">Task Board: Django REST Framework app with per-user permissions and pagination.</p></li>
+              <li><div><span class="hl">Design PostgreSQL schemas</span></div><p class="evidence-cv">Python, SQL, FastAPI, Django, SQLAlchemy, Alembic, PostgreSQL, pytest, Docker</p></li>
+            </ul>
+            <div class="gaps">
+              <strong>Not found in your CV</strong>
+              <ul><li><span class="gap">1+ years of Python experience</span></li><li><span class="gap">Review pull requests and write clean, tested code</span></li></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption>The Matches page with the sample CV and postings of the demo. Best fit first, and every gap is named.</figcaption>
+  </figure>
   <ol class="steps">
     <li>
       <h3>Save the posting</h3>
-      <p>Paste the job description when you add an application. Skills, years of experience and seniority are pulled out for you.</p>
+      <p>Paste the job description when you add an application. The skills, years of experience and level it asks for are pulled out for you.</p>
     </li>
     <li>
       <h3>Upload your CV once</h3>
-      <p>One PDF is enough. It is split into sentences and compared with every posting you have saved.</p>
+      <p>One PDF is enough. It is split into lines and compared with every posting you have saved.</p>
     </li>
     <li>
       <h3>See what is covered</h3>
-      <p>Your postings are ranked by how many requirements your CV covers, with the sentence behind each one.</p>
+      <p>Your postings are ranked by how many requirements your CV covers, with the CV line behind each one.</p>
     </li>
   </ol>
-  <div class="extras">
+  <div class="card-group extras">
     <div>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7"/></svg>
       <h3>Track where you stand</h3>
       <p>Applied, interview, offer, rejected. Change a status in the list and the counts follow.</p>
     </div>
     <div>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5"/></svg>
       <h3>Ask for a second opinion</h3>
       <p>An optional AI analysis lists matched and missing skills, suggests edits, and quotes the CV lines it relied on.</p>
     </div>
     <div>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
       <h3>Remove your CV any time</h3>
-      <p>Deleting it also deletes the stored text and its embeddings.</p>
+      <p>Deleting it also deletes the stored text and its vectors. Finished AI analyses keep the lines they quoted.</p>
     </div>
   </div>
 </section>
@@ -93,18 +135,21 @@
     <div class="score-copy">
       <h2 id="score-title">A score you can check</h2>
       <p>Linefit compares meaning, not just matching words. A sentence model turns every line of the posting and the CV into a vector, and each requirement is paired with the closest line in the CV.</p>
-      <p>If the pair is similar enough, or the CV names the skill the line asks for, the requirement counts as covered. A line that asks for years of experience also needs those years in the CV. The score is the covered share: here 2 of 4, so 50%.</p>
+      <p>If the pair is similar enough, or the CV names the skill the line asks for, the requirement counts as covered. A short line that only names skills your CV lacks stays a gap. A line that asks for years of experience also needs those years in the CV. The score is the covered share: here 2 of 4, so 50%.</p>
       <p>Every covered requirement shows the CV line behind it, so you can disagree with it.</p>
     </div>
-    <figure class="similarity">
+    <figure class="similarity" id="similarity">
       <figcaption>Similarity between the example posting and CV above</figcaption>
-      <ul>
-        <li><span class="sim-name">REST APIs with Python and FastAPI</span><span class="sim-value">0.75</span><span class="sim-track"></span></li>
-        <li><span class="sim-name">Shipment tracking experience</span><span class="sim-value">0.59</span><span class="sim-track"></span></li>
-        <li class="sim-gap"><span class="sim-name">Kubernetes deployments</span><span class="sim-value">0.23</span><span class="sim-track"></span></li>
-        <li class="sim-gap"><span class="sim-name">Kafka event streaming</span><span class="sim-value">0.18</span><span class="sim-track"></span></li>
+      <ul class="legend"><li>Covered</li><li class="is-gap">Gap</li></ul>
+      <p class="sim-cut" aria-hidden="true"><span>Cut-off 0.55</span></p>
+      <ul class="sim-plot">
+        <li><span class="sim-name">REST APIs with Python and FastAPI</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.75</span></span></li>
+        <li><span class="sim-name">Shipment tracking experience</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.59</span></span></li>
+        <li class="is-gap"><span class="sim-name">Kubernetes deployments</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.23</span></span></li>
+        <li class="is-gap"><span class="sim-name">Kafka event streaming</span><span class="sim-track"><span class="bar"></span><span class="sim-value">0.18</span></span></li>
       </ul>
-      <p class="sim-note">The vertical line is the cut-off, 0.55. Measured with the open multilingual MiniLM model that a local install uses.{% if hosted_embeddings %} This site uses Gemini embeddings, which have their own cut-off.{% endif %}</p>
+      <div class="sim-axis" aria-hidden="true"><span>0</span><span>0.25</span><span>0.5</span><span>0.75</span><span>1</span></div>
+      <p class="sim-note">The dashed line is the cut-off, 0.55. Measured with the open multilingual MiniLM model that a local install uses.{% if hosted_embeddings %} This site uses Gemini embeddings, which have their own cut-off.{% endif %}</p>
     </figure>
   </div>
 </section>
@@ -116,21 +161,52 @@
       <p>One FastAPI application with clear layers. Slow work goes to a queue, so the API can answer without waiting for a language model.</p>
       <p class="built-links"><a href="https://github.com/yigitcangirgin/ilanuyum">Read the source</a> <a href="/docs">Open the API docs</a></p>
     </div>
-    <div class="flow">
-      <h3 id="flow-request">Every request</h3>
-      <ol aria-labelledby="flow-request">
-        <li><strong>Browser</strong><span>Plain JavaScript modules, no build step</span></li>
-        <li><strong>Routers</strong><span>HTTP only: input checks and status codes</span></li>
-        <li><strong>Services</strong><span>Rules, ownership checks and transactions</span></li>
-        <li><strong>PostgreSQL</strong><span>Records, plus embeddings in pgvector</span></li>
-      </ol>
-      <h3 id="flow-job">Slow work</h3>
-      <ol aria-labelledby="flow-job">
-        <li><strong>Queue</strong><span>RabbitMQ takes the job, the API answers</span></li>
-        <li><strong>Worker</strong><span>Celery, with retries when a provider fails</span></li>
-        <li><strong>Models</strong><span>Embeddings, and the optional AI analysis</span></li>
-        <li><strong>PostgreSQL</strong><span>The page picks up the result from here</span></li>
-      </ol>
+    <div class="trace" id="trace">
+      <div class="trace-story">
+        <div class="trace-head">
+          <h3 id="trace-title">What happens when you upload a CV</h3>
+          <button id="trace-play" class="btn btn-ghost" type="button" hidden>Play</button>
+        </div>
+        <ol class="trace-steps" aria-labelledby="trace-title">
+          <li data-path="B R S" class="on">
+            <button type="button" aria-current="step">The PDF arrives</button> <code>POST /me/cv</code>
+            <p>The router finds out whose account it is. The service only accepts a PDF under 2 MB with real text in it.</p>
+          </li>
+          <li data-path="S D">
+            <button type="button">The text is saved</button>
+            <p>PostgreSQL keeps the text of the CV, not the file.</p>
+          </li>
+          <li data-path="S Q">
+            <button type="button">The slow part is queued</button>
+            <p>RabbitMQ holds the job, so the request does not have to wait for it.</p>
+          </li>
+          <li data-path="S R B">
+            <button type="button">The browser gets its answer</button> <code>202 Accepted</code>
+            <p>The upload is confirmed while the matching is still to come.</p>
+          </li>
+          <li data-path="Q W D">
+            <button type="button">The worker does the slow part</button>
+            <p>Celery splits the text into lines, an embedding model turns each line into a vector, and pgvector stores them.</p>
+          </li>
+          <li data-path="D S R B">
+            <button type="button">The matches appear</button> <code>GET /me/matches</code>
+            <p>The page checks until the CV is ready, then asks for the ranking.</p>
+          </li>
+        </ol>
+      </div>
+      <div class="trace-map">
+        <svg aria-hidden="true"></svg>
+        <ul aria-label="Parts of the system">
+          <li data-node="B"><strong>Browser</strong><span>Plain JavaScript modules</span></li>
+          <li data-node="R"><strong>Routers</strong><span>HTTP, input checks, status codes</span></li>
+          <li data-node="D"><strong>PostgreSQL</strong><span>Records, and vectors in pgvector</span></li>
+          <li data-node="S"><strong>Services</strong><span>Rules, ownership, transactions</span></li>
+          <li data-node="W"><strong>Worker</strong><span>Celery: embeddings, AI analysis</span></li>
+          <li data-node="Q"><strong>Queue</strong><span>RabbitMQ</span></li>
+        </ul>
+      </div>
+    </div>
+    <div>
       {% if not has_worker %}
       <p class="flow-note">This instance has no separate worker, so background jobs run inside the web process and those requests take longer. The Docker Compose setup runs every part shown here.</p>
       {% endif %}
@@ -146,14 +222,21 @@
       </div>
       <div>
         <h3>How is it checked?</h3>
-        <p>pytest, ruff and a Docker Compose smoke test run in GitHub Actions. Tests replace the language model with a fake, so they need no network or API key.</p>
+        <p>GitHub Actions runs unit tests, generated requests against every API endpoint, browser tests in Chromium, Firefox and WebKit, accessibility checks and a Docker Compose smoke test. The AI services are replaced with fakes.</p>
       </div>
     </div>
   </div>
 </section>
 
 <section class="container questions" aria-labelledby="questions-title">
-  <h2 id="questions-title">Questions</h2>
+  <div>
+    <h2 id="questions-title">Questions</h2>
+    <div class="author">
+      <h3>Who made this?</h3>
+      <p>Linefit is a portfolio project by Yiğit Can Girgin, who designed, built and tested it.</p>
+      <p><a href="https://yigitcangirgin.github.io">See the portfolio</a></p>
+    </div>
+  </div>
   <div>
     <details>
       <summary>Where does my CV go?</summary>
@@ -171,44 +254,73 @@
       <summary>Which files work?</summary>
       <p>PDFs up to 2 MB that contain real text. A scanned CV is an image, so there is no text to read.</p>
     </details>
-    <details>
-      <summary>Who made this?</summary>
-      <p>Yiğit Can Girgin, as a portfolio project. The full source is on <a href="https://github.com/yigitcangirgin/ilanuyum">GitHub</a>.</p>
-    </details>
   </div>
 </section>
 
-<section class="container account" aria-label="Account">
-  <div class="auth-panel">
-    <h2 id="register-title">Create an account</h2>
-    <form id="register-form" novalidate>
-      <div class="field">
-        <label for="reg-email">Email</label>
-        <input id="reg-email" name="email" type="email" autocomplete="email" required>
+<section class="container account" aria-labelledby="account-title">
+  <div class="account-card">
+    <div class="account-about">
+      <h2 id="account-title">Try it on your own postings</h2>
+      <ul>
+        <li>Every posting you save is compared with your CV.</li>
+        <li>Other accounts cannot open your postings or your CV.</li>
+        <li>You can delete your CV and its stored text at any time.</li>
+      </ul>
+      {% if demo_enabled %}
+      <div class="account-demo">
+        <p>Not ready to sign up?</p>
+        <button class="btn btn-marker" type="button" data-demo="account-demo-error" disabled>Open the demo</button>
+        <p class="form-error" id="account-demo-error" role="alert" hidden></p>
       </div>
-      <div class="field">
-        <label for="reg-password">Password</label>
-        <input id="reg-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" aria-describedby="reg-hint" required>
-        <small class="hint" id="reg-hint">At least 8 characters.</small>
+      {% endif %}
+    </div>
+    <div class="account-forms">
+      <noscript><p class="form-error">Linefit needs JavaScript to create an account or log in.</p></noscript>
+      <div class="segments" role="tablist" aria-label="Account">
+        <button id="register-title" type="button" role="tab" aria-controls="register-panel" aria-selected="true">Create account</button>
+        <button id="login-title" type="button" role="tab" aria-controls="login-panel" aria-selected="false" tabindex="-1">Log in</button>
       </div>
-      <p class="form-error" id="register-error" role="alert" hidden></p>
-      <button class="btn btn-primary" type="submit">Create account</button>
-    </form>
-  </div>
-  <div class="auth-panel">
-    <h2 id="login-title">Log in</h2>
-    <form id="login-form" novalidate>
-      <div class="field">
-        <label for="login-email">Email</label>
-        <input id="login-email" name="username" type="email" autocomplete="username" required>
+      <div id="register-panel" role="tabpanel" aria-labelledby="register-title">
+      <form id="register-form" method="post" novalidate>
+        <div class="field">
+          <label for="reg-email">Email</label>
+          <input id="reg-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" aria-describedby="reg-email-error" required>
+          <p class="field-error" id="reg-email-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="reg-password">Password</label>
+          <div class="password">
+            <input id="reg-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" aria-describedby="reg-hint reg-password-error" required>
+            <button class="password-toggle" type="button" aria-controls="reg-password" aria-label="Show password">Show</button>
+          </div>
+          <small class="hint" id="reg-hint">At least 8 characters.</small>
+          <p class="field-error" id="reg-password-error" hidden></p>
+        </div>
+        <p class="form-error" id="register-error" role="alert" hidden></p>
+        <button class="btn btn-primary" type="submit" disabled>Create account</button>
+      </form>
       </div>
-      <div class="field">
-        <label for="login-password">Password</label>
-        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <div id="login-panel" role="tabpanel" aria-labelledby="login-title" hidden>
+      <form id="login-form" method="post" novalidate>
+        <p class="form-notice" id="login-notice" role="status" hidden></p>
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input id="login-email" name="username" type="email" autocomplete="username" placeholder="name@example.com" aria-describedby="login-email-error" required>
+          <p class="field-error" id="login-email-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <div class="password">
+            <input id="login-password" name="password" type="password" autocomplete="current-password" aria-describedby="login-password-error" required>
+            <button class="password-toggle" type="button" aria-controls="login-password" aria-label="Show password">Show</button>
+          </div>
+          <p class="field-error" id="login-password-error" hidden></p>
+        </div>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+        <button class="btn btn-primary" type="submit" disabled>Log in</button>
+      </form>
       </div>
-      <p class="form-error" id="login-error" role="alert" hidden></p>
-      <button class="btn btn-primary" type="submit">Log in</button>
-    </form>
+    </div>
   </div>
 </section>
 {% endblock %}

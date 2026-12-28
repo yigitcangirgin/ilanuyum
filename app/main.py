@@ -3,10 +3,12 @@
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.types import Scope
 
@@ -32,6 +34,10 @@ class CachedStaticFiles(StaticFiles):
 app = FastAPI(
     title="Linefit",
     version="0.1.0",
+    description=(
+        "Compares job postings with a CV, line by line. Create an account or a demo session "
+        "under **auth**, then send its token as a Bearer token."
+    ),
     responses={400: {"description": "The request body could not be read"}},
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -58,6 +64,14 @@ def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
     # Unicode in it cannot be encoded, which turned a bad request into a 500.
     errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
     return JSONResponse({"detail": errors}, status_code=422)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
+    """A visitor who follows a broken link gets a page, API clients keep getting JSON."""
+    if exc.status_code == 404 and "text/html" in request.headers.get("accept", ""):
+        return pages.not_found(request)
+    return await http_exception_handler(request, exc)
 
 
 app.include_router(health.router)

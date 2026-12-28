@@ -3,12 +3,14 @@
 import { clearToken, getToken, request } from "../api.js";
 import { $, showError } from "../dom.js";
 import { initAnalysis } from "./analysis.js";
-import { initApplications, loadApplications } from "./applications.js";
+import { initApplications, loadApplications, openDialog } from "./applications.js";
 import { initCv, loadCv } from "./cv.js";
+import { initFeedback } from "./feedback.js";
 import { loadRanking } from "./matches.js";
 
 const VIEWS = ["matches", "applications", "cv", "analysis"];
 const DEMO_DOMAIN = "@demo.ilanuyum.invalid";
+const GUIDE_KEY = "linefit_guide_closed";
 
 const refresh = () => Promise.all([loadApplications(), loadRanking()]);
 
@@ -31,10 +33,19 @@ function showView(moveFocus) {
 async function showUser() {
   try {
     const { email } = await request("/auth/me");
-    $("user-email").textContent = email.endsWith(DEMO_DOMAIN) ? "Demo account" : email;
+    const isDemo = email.endsWith(DEMO_DOMAIN);
+    $("user-email").textContent = isDemo ? "Demo account" : email;
+    $("demo-guide").hidden = !isDemo || sessionStorage.getItem(GUIDE_KEY) !== null;
   } catch (ex) {
     showError($("list-error"), ex.message);
   }
+}
+
+function closeGuide() {
+  sessionStorage.setItem(GUIDE_KEY, "1");
+  $("demo-guide").hidden = true;
+  $("ranking-title").tabIndex = -1;
+  $("ranking-title").focus({ preventScroll: true });
 }
 
 function logout() {
@@ -50,8 +61,14 @@ if (!getToken()) {
     if (window.location.hash !== "#main") showView(true);
   });
   $("logout-btn").addEventListener("click", logout);
+  $("guide-close").addEventListener("click", closeGuide);
+  $("guide-add").addEventListener("click", () => {
+    window.location.hash = "applications";
+    openDialog();
+  });
+  initFeedback();
   initApplications(refresh);
-  initCv();
+  initCv(refresh);
   initAnalysis();
   showUser();
   refresh();

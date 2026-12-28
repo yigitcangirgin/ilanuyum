@@ -19,7 +19,7 @@ def register(page: Page) -> None:
     page.goto("/")
     form = page.locator("#register-form")
     form.get_by_label("Email").fill("visitor@example.com")
-    form.get_by_label("Password").fill("a-long-password")
+    form.get_by_label("Password", exact=True).fill("a-long-password")
     form.get_by_role("button", name="Create account").click()
     # Filled in by the script, so the buttons work from here on.
     expect(page.locator("#user-email")).to_have_text("visitor@example.com")
@@ -88,11 +88,15 @@ def test_status_filter_and_delete(page: Page) -> None:
     row.get_by_role("combobox").select_option("interview")
     expect(page.locator("#stat-interview")).to_have_text("1")
     page.get_by_label("Show").select_option("offer")
-    expect(page.get_by_text("No applications here yet.")).to_be_visible()
+    expect(page.get_by_text("No applications with this status.")).to_be_visible()
     page.get_by_label("Show").select_option("")
 
-    page.on("dialog", lambda dialog: dialog.accept())
     row.get_by_role("button", name=re.compile("Delete")).click()
+    question = page.get_by_role("dialog", name="Delete Acme?")
+    question.get_by_role("button", name="Cancel").click()
+    expect(row).to_have_count(1)
+    row.get_by_role("button", name=re.compile("Delete")).click()
+    question.get_by_role("button", name="Delete").click()
     expect(page.locator("#stat-total")).to_have_text("0")
 
 
@@ -113,9 +117,10 @@ def test_demo_opens_with_sample_data(page: Page) -> None:
 def test_wrong_password_and_log_out(page: Page) -> None:
     register(page)
     page.get_by_role("button", name="Log out").click()
+    page.get_by_role("tab", name="Log in").click()
     form = page.locator("#login-form")
     form.get_by_label("Email").fill("visitor@example.com")
-    form.get_by_label("Password").fill("not-the-password")
+    form.get_by_label("Password", exact=True).fill("not-the-password")
     form.get_by_role("button", name="Log in").click()
     expect(page.get_by_role("alert")).to_have_text("Incorrect email or password")
     page.goto("/app")
@@ -163,3 +168,177 @@ def test_nothing_overflows(page: Page, width: int) -> None:
     for view in VIEWS:
         page.goto(f"/app#{view}")
         assert_fits(page)
+
+
+def bar_widths(page: Page) -> list[float]:
+    page.evaluate("Promise.allSettled(document.getAnimations().map((a) => a.finished))")
+    return page.locator("#status-chart .status-bar span").evaluate_all(
+        "(parts) => parts.map((part) => part.getBoundingClientRect().width)"
+    )
+
+
+def test_status_chart_follows_a_status_change(page: Page) -> None:
+    register(page)
+    add_posting(page)
+    expect(page.locator("#stat-applied")).to_have_text("1")
+    applied, interview, _, _ = bar_widths(page)
+    assert applied > 100 and interview < 1
+
+    page.locator("#app-rows tr").get_by_role("combobox").select_option("interview")
+    expect(page.locator("#stat-interview")).to_have_text("1")
+    applied, interview, _, _ = bar_widths(page)
+    assert applied < 1 and interview > 100
+
+
+def test_charts_end_on_their_real_values(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("button", name="Try the demo").click()
+    item = page.locator(".rank-item").last
+    item.scroll_into_view_if_needed()
+    expect(item).not_to_have_class(re.compile("waiting"))
+    blocks = item.locator(".coverage span")
+    covered = item.locator(".coverage .covered").count()
+    share = round(100 * covered / blocks.count())
+    expect(item.locator(".rank-score")).to_have_text(f"{share}%")
+
+
+def test_charts_are_complete_without_motion(page: Page) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    page.goto("/")
+    page.get_by_role("button", name="Try the demo").click()
+    expect(page.locator(".rank-item")).to_have_count(5)
+    expect(page.locator(".waiting")).to_have_count(0)
+
+
+def test_skill_chart_names_the_postings(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("button", name="Try the demo").click()
+    expect(page.locator(".rank-item")).to_have_count(5)
+    open_view(page, "Applications")
+    skill = page.locator("#skill-stats li").filter(has_text="Java")
+    row = skill.get_by_role("button")
+    expect(row).to_contain_text("not in your CV")
+    row.focus()
+    expect(skill.locator(".tip")).to_have_text("Asked for by Ferro Systems")
+    expect(skill.locator(".tip")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(skill.locator(".tip")).to_be_hidden()
+
+
+def test_account_card_checks_the_fields(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("link", name="Log in").click()
+    expect(page.locator("#login-form")).to_be_visible()
+    expect(page.locator("#register-form")).to_be_hidden()
+
+    page.get_by_role("tab", name="Log in").press("ArrowLeft")
+    form = page.locator("#register-form")
+    email = form.get_by_label("Email")
+    email.fill("someone@")
+    password = form.get_by_label("Password", exact=True)
+    password.fill("short")
+    expect(form.get_by_text("Enter a full address")).to_be_visible()
+    form.get_by_role("button", name="Create account").click()
+    expect(email).to_be_focused()
+    expect(form.get_by_text("Use at least 8 characters.")).to_be_visible()
+
+    form.get_by_role("button", name="Show password").click()
+    expect(password).to_have_attribute("type", "text")
+    password.fill("long enough")
+    expect(password).to_have_attribute("aria-invalid", "false")
+
+
+def test_theme_choice_is_kept(page: Page) -> None:
+    page.emulate_media(color_scheme="light")
+    page.goto("/")
+    root = page.locator("html")
+    toggle = page.get_by_role("button", name="Dark theme")
+    expect(root).to_have_attribute("data-theme", "light")
+    page.emulate_media(color_scheme="dark")
+    expect(root).to_have_attribute("data-theme", "dark")
+
+    toggle.click()
+    expect(root).to_have_attribute("data-theme", "light")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    page.reload()
+    expect(root).to_have_attribute("data-theme", "light")
+
+
+def test_upload_story_plays_and_stops(page: Page) -> None:
+    page.goto("/")
+    steps = page.locator(".trace-steps li")
+    page.locator("#trace").scroll_into_view_if_needed()
+    expect(steps.nth(1)).to_have_class("on")
+    page.get_by_role("button", name="Pause").click()
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+
+    page.get_by_role("button", name="The matches appear").click()
+    expect(steps.nth(5)).to_have_class("on")
+    expect(page.locator('[data-node="B"]')).to_have_class("on end")
+    expect(page.locator('[data-node="Q"]')).not_to_have_class("on")
+
+
+def test_every_requirement_is_shown(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("button", name="Open the demo").click()
+    item = page.locator(".rank-item").filter(has_text="Ferro Systems")
+    expect(item.locator(".gaps")).to_be_hidden()
+    item.get_by_role("button", name="Requirements of Ferro Systems").click()
+    expect(item.locator(".gaps li")).to_have_count(5)
+
+
+def test_an_application_can_be_edited(page: Page) -> None:
+    register(page)
+    add_posting(page)
+    page.get_by_role("button", name=re.compile("Edit Acme")).click()
+    dialog = page.get_by_role("dialog", name="Edit application")
+    expect(dialog.get_by_label("Job description")).to_have_value(POSTING)
+    dialog.get_by_label("Company").fill("Acme Europe")
+    dialog.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#app-rows")).to_contain_text("Acme Europe")
+    expect(page.locator("#app-rows tr")).to_have_count(1)
+
+
+def test_a_double_click_saves_once(page: Page) -> None:
+    register(page)
+    open_view(page, "Applications")
+    page.get_by_role("button", name="Add application").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Company").fill("Acme")
+    dialog.get_by_label("Position").fill("Developer")
+    dialog.get_by_role("button", name="Add application").dblclick()
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#stat-total")).to_have_text("1")
+
+
+def test_a_failed_change_is_not_shown_as_saved(page: Page, problems: list[str]) -> None:
+    register(page)
+    add_posting(page)
+    status = page.locator("#app-rows tr").get_by_role("combobox")
+    page.route("**/applications/*", lambda route: route.abort())
+    status.select_option("offer")
+    expect(page.locator("#toast")).to_contain_text("The server cannot be reached")
+    expect(status).to_have_value("applied")
+    problems.clear()  # the browser logs the request this test aborts
+
+    page.unroute("**/applications/*")
+    status.select_option("offer")
+    expect(page.locator("#stat-offer")).to_have_text("1")
+    expect(status).to_be_focused()
+
+
+def test_an_ended_session_is_explained(page: Page) -> None:
+    register(page)
+    page.evaluate("localStorage.setItem('ilanuyum_token', 'expired')")
+    page.reload()
+    expect(page.locator("#login-form")).to_be_visible()
+    expect(page.locator("#login-notice")).to_contain_text("your session ended")
+
+
+def test_closing_a_message_returns_the_focus(page: Page) -> None:
+    register(page)
+    add_posting(page)
+    expect(page.locator("#toast")).to_contain_text("Acme was added.")
+    page.get_by_role("button", name="Close message").click()
+    expect(page.locator("#toast-message")).to_be_empty()
+    assert page.evaluate("document.activeElement !== document.body")

@@ -142,6 +142,8 @@ class StatsRead(BaseModel):
 class SkillCount(BaseModel):
     skill: str
     count: int
+    # None while there is no CV to compare with.
+    in_cv: bool | None = None
 
 
 def _trimmed(max_items: int, max_chars: int) -> BeforeValidator:

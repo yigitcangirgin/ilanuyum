@@ -1,4 +1,4 @@
-from app.ranking import COVER_THRESHOLD, Coverage, best_similarities, coverage
+from app.ranking import COVER_THRESHOLD, Coverage, best_similarities, coverage, is_requirement
 
 
 def test_identical_vectors_cover_everything():
@@ -142,6 +142,22 @@ def test_a_named_skill_covers_a_short_line_whatever_its_similarity():
     assert coverage([("Kafka event streaming", FAR)], cv).covered == 0
 
 
+def test_a_similar_line_is_a_gap_when_the_cv_lacks_its_skills():
+    cv = [("Python, SQL, FastAPI, Django, PostgreSQL, pytest, Docker", NEAR)]
+    assert coverage([("Spring Boot and Hibernate", NEAR)], cv).covered == 0
+    assert coverage([("Kubernetes deployments", NEAR)], cv).covered == 0
+    # One of the skills is there, so the similarity decides.
+    assert coverage([("Docker and Kubernetes", NEAR)], cv).covered == 1
+    # No known skill is named, so the similarity decides.
+    assert coverage([("Clean, tested code", NEAR)], cv).covered == 1
+
+
+def test_a_related_skill_keeps_a_similar_line_covered():
+    cv = [("Designed PostgreSQL schemas", NEAR)]
+    assert coverage([("Good knowledge of SQL", NEAR)], cv).covered == 1
+    assert coverage([("Good knowledge of SQL", FAR)], cv).covered == 0
+
+
 def test_thresholds_follow_the_embedding_provider(monkeypatch):
     from app.config import settings
     from app.ranking import GEMINI_COVER_THRESHOLD, cover_threshold, skill_min_similarity
@@ -153,3 +169,34 @@ def test_thresholds_follow_the_embedding_provider(monkeypatch):
     assert cover_threshold() == GEMINI_COVER_THRESHOLD == 0.835
     # Unrelated Gemini vectors already score about 0.80.
     assert skill_min_similarity() == 0.80
+
+
+def test_lines_that_ask_for_nothing_are_not_requirements():
+    for line in ("0-2 years of experience", "No minimum years of experience"):
+        assert is_requirement(line) is False
+    assert is_requirement("0-2 years of Python experience") is True
+
+
+def test_lines_about_the_team_are_not_requirements():
+    assert is_requirement("Join the team behind our patient scheduling product.") is False
+    assert is_requirement("Build user interfaces for our design tools.") is False
+    assert is_requirement("Improve our Django services") is True
+
+
+def test_requirements_that_mention_the_company_still_count():
+    for line in (
+        "Strong communication skills to support our customers",
+        "Willingness to travel to our customers in Europe",
+        "Sehr gute Deutschkenntnisse für die Kommunikation mit unseren Kunden",
+        "Affiniteit met onze sector",
+        "No degree required, but experience with distributed systems is a must",
+        "Keine Angst vor Verantwortung und erste Berufserfahrung",
+        "You must be eligible to work in the EU",
+        "We require fluent Dutch and English",
+        "Wir erwarten ein abgeschlossenes Studium",
+        "Je beheerst de Nederlandse taal",
+        "Work experience in our industry is a plus",
+        "Keine Berufserfahrung nötig, jedoch gute Deutschkenntnisse",
+        "You already have experience with distributed systems",
+    ):
+        assert is_requirement(line) is True, line

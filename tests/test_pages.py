@@ -78,7 +78,7 @@ def test_example_similarities_agree_with_the_cutoff(client: TestClient) -> None:
     from app.ranking import COVER_THRESHOLD
 
     html = client.get("/").text
-    values = re.findall(r'<li( class="sim-gap")?>.*?sim-value">([\d.]+)<', html)
+    values = re.findall(r'<li( class="is-gap")?>.*?sim-value">([\d.]+)<', html)
     assert len(values) == 4
     assert all((float(value) < COVER_THRESHOLD) == bool(gap) for gap, value in values)
     assert f"cut-off, {COVER_THRESHOLD}" in html
@@ -115,3 +115,10 @@ def test_static_caching(client: TestClient) -> None:
     font = client.get("/static/fonts/instrument-sans-latin.woff2")
     assert "immutable" in font.headers["cache-control"]
     assert client.get("/static/css/style.css").headers["cache-control"] == "no-cache"
+
+
+def test_unknown_address_shows_a_page_to_visitors(client: TestClient) -> None:
+    page = client.get("/nothing-here", headers={"Accept": "text/html"})
+    assert page.status_code == 404
+    assert 'href="/"' in page.text
+    assert client.get("/nothing-here").json() == {"detail": "Not Found"}

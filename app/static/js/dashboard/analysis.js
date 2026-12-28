@@ -2,6 +2,7 @@
 
 import { jsonOptions, request } from "../api.js";
 import { $, el, showError, tagList } from "../dom.js";
+import { countTo, reveal, setShare } from "../motion.js";
 import { POLL_LIMIT, wait } from "../polling.js";
 
 const MATCH_LABELS = {
@@ -33,6 +34,8 @@ function showMatchStatus(status, detail) {
 
 function renderMatch(match) {
   $("match-score").textContent = match.score;
+  setShare($("match-meter"), match.score / 100);
+  reveal($("match-result"), () => countTo($("match-score"), match.score, 0));
   $("match-summary").textContent = match.summary;
   $("match-matched").replaceChildren(...tagList(match.matched_skills, "tag-matched").children);
   $("match-missing").replaceChildren(...tagList(match.missing_skills, "tag-missing").children);
@@ -66,8 +69,6 @@ async function onMatch(e) {
   e.preventDefault();
   const err = $("match-error");
   showError(err, "");
-  $("match-result").hidden = true;
-  $("match-placeholder").hidden = true;
   const applicationId = $("m-application").value;
   if (!applicationId) {
     showError(err, "Add an application first.");
@@ -81,10 +82,13 @@ async function onMatch(e) {
       `/applications/${applicationId}/match`,
       jsonOptions("POST", cvText ? { cv_text: cvText } : {}),
     );
+    $("match-result").hidden = true;
+    $("match-placeholder").hidden = true;
     showMatchStatus(match.status);
     await pollMatch(applicationId, match.id);
   } catch (ex) {
     $("match-status").hidden = true;
+    $("match-placeholder").hidden = !$("match-result").hidden;
     showError(err, ex.message);
   } finally {
     button.disabled = false;

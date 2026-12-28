@@ -3,23 +3,28 @@
 import { request } from "../api.js";
 import { $, showError } from "../dom.js";
 import { POLL_LIMIT, wait } from "../polling.js";
-import { loadRanking } from "./matches.js";
+import { confirmDelete, notify } from "./feedback.js";
 
-function showCvStatus(text, failed = false) {
-  const box = $("cv-status");
-  box.textContent = text;
-  box.className = failed ? "cv-status failed" : "cv-status";
+// Reloads every view that depends on the CV; set by initCv.
+let refresh = async () => {};
+
+function showCvStatus(text, ready = false) {
+  $("cv-status").textContent = text;
+  $("cv-status").classList.toggle("ready", ready);
 }
 
 function renderCv(cv) {
   $("cv-delete").hidden = !cv;
-  if (!cv) {
-    showCvStatus("No CV uploaded yet.");
-  } else if (cv.indexed) {
-    showCvStatus(`${cv.filename}: Ready, ${cv.chunk_count} text section${cv.chunk_count === 1 ? "" : "s"}`);
-  } else {
-    showCvStatus(`${cv.filename}: Indexing…`);
-  }
+  $("cv-badge").classList.toggle("off", !cv);
+  $("cv-name").textContent = cv ? cv.filename : "No CV yet";
+  if (!cv) showCvStatus("Upload one to compare it with your postings.");
+  else if (cv.indexed) showCvStatus(`Ready, ${cv.chunk_count} line${cv.chunk_count === 1 ? "" : "s"} to compare`, true);
+  else showCvStatus("Reading your CV…");
+}
+
+function showPicked() {
+  const file = $("cv-file").files[0];
+  $("cv-picked").textContent = file ? file.name : "Choose a file or drop it here, up to 2 MB";
 }
 
 async function fetchCv() {
@@ -41,12 +46,12 @@ async function pollCv() {
     if (id !== cvPollId) return;
     renderCv(cv);
     if (!cv || cv.indexed) {
-      await loadRanking();
+      await refresh();
       return;
     }
     await wait();
   }
-  showCvStatus("Still indexing, check back later.");
+  showCvStatus("This takes longer than usual. Check back later.");
 }
 
 export async function loadCv() {
@@ -77,29 +82,39 @@ async function onCvUpload(e) {
     body.append("file", file);
     const cv = await request("/me/cv", { method: "POST", body });
     e.target.reset();
+    showPicked();
     renderCv(cv);
     await pollCv();
   } catch (ex) {
     showError(err, ex.message);
   } finally {
     button.disabled = false;
+    button.focus();
   }
 }
 
 async function onCvDelete() {
-  if (!window.confirm("Delete your CV and its embeddings?")) return;
+  const sure = await confirmDelete(
+    "Delete your CV?",
+    "Its stored text and vectors are removed. Your postings stay, and finished AI analyses keep the lines they quoted.",
+  );
+  if (!sure) return;
   showError($("cv-error"), "");
   try {
     await request("/me/cv", { method: "DELETE" });
     cvPollId += 1;
     renderCv(null);
-    await loadRanking();
+    $("cv-file").focus();
+    notify("Your CV was deleted.");
+    await refresh();
   } catch (ex) {
     showError($("cv-error"), ex.message);
   }
 }
 
-export function initCv() {
+export function initCv(onChange) {
+  refresh = onChange;
   $("cv-form").addEventListener("submit", onCvUpload);
+  $("cv-file").addEventListener("change", showPicked);
   $("cv-delete").addEventListener("click", onCvDelete);
 }

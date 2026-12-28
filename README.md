@@ -11,6 +11,7 @@ sleeps when idle, so the first request can take about a minute.
 
 ![Landing page](docs/landing.png)
 ![Best matches](docs/dashboard.PNG)
+![Applications: status and requested skills](docs/applications.png)
 ![API docs](docs/api-docs.PNG)
 
 ## Features
@@ -171,7 +172,7 @@ responses. `tests/test_architecture.py` fails if a layer imports something it sh
 | GET | `/auth/me` | yes | Current user |
 | GET | `/applications` | yes | List; `status`, `skip`, `limit` query params |
 | GET | `/applications/stats` | yes | Totals and counts per status |
-| GET | `/applications/skills/stats` | yes | Most requested skills across your job postings |
+| GET | `/applications/skills/stats` | yes | Most requested skills across your job postings, and whether your CV shows them |
 | POST | `/applications` | yes | Create (201) |
 | GET | `/applications/{id}` | yes | Read one (404 if missing or not yours) |
 | PUT | `/applications/{id}` | yes | Replace |
@@ -241,20 +242,25 @@ paid service:
 
 1. **Chunking.** The CV and each job description are split into short sentences and lines
    (15 to 500 characters). Duplicates and section headings such as `TECHNICAL SKILLS` or
-   `What you will bring:` are dropped.
+   `What you will bring:` are dropped, and a sentence that a PDF wrapped over several lines is
+   joined again.
 2. **Local embeddings.** A worker turns every chunk into a 384-dimension vector with a
    multilingual sentence model (`paraphrase-multilingual-MiniLM-L12-v2`, run on CPU through
    fastembed). The model is downloaded once (~220 MB) and cached; in Docker it lives in the
    `models` volume.
 3. **Coverage score.** Lines that describe the job or the company rather than the candidate
-   ("You work with...", "You will build...", "We offer...") are not counted as requirements.
+   ("You work with...", "You will build...", "We offer...", "Join the team behind our...") are
+   not counted as requirements, and neither are lines that ask for nothing ("0-2 years of
+   experience").
    Each remaining requirement is compared with every CV chunk by cosine similarity, and it
    counts as covered when:
    - its best CV chunk scores at least 0.55, **or**
    - the CV names the skills it asks for, found with the same rules as the skill extractor
-     (any of them for "Java, C# or Python", all of them otherwise) ; a line of more
+     (any of them for "Java, C# or Python", all of them otherwise); a line of more
      than 10 words must also score at least 0.45, so a passing "REST" in an unrelated line does
      not count,
+   - **but not** when it is a short line whose skills are all missing from the CV: "Spring Boot
+     and Hibernate" stays a gap for a Python CV, however close the two lines score,
    - **and**, if it asks for N years of experience, the CV states at least N years (a degree
      with dates does not count).
 
