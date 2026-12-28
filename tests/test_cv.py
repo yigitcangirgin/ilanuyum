@@ -8,10 +8,10 @@ from kombu.exceptions import OperationalError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-import app.routers.me as me_router
+import app.services.cvs as cvs
 import app.tasks as tasks
 from app.models import CV, Chunk, User
-from app.routers.me import ensure_queue as original_ensure_queue
+from app.services.cvs import ensure_queue as original_ensure_queue
 from tests.fakes import CV as CV_TEXT
 from tests.fakes import FakeEmbedder, make_pdf
 
@@ -138,7 +138,7 @@ def test_queue_down_returns_503_and_stores_nothing(
         raise OperationalError("connection refused")
 
     monkeypatch.setattr(tasks.index_cv, "delay", broker_down)
-    monkeypatch.setattr(me_router, "ensure_queue", broker_down)
+    monkeypatch.setattr(cvs, "ensure_queue", broker_down)
 
     assert upload(client, auth_headers).status_code == 503
     assert count(session_maker, CV) == 0
@@ -158,7 +158,7 @@ def test_queue_down_keeps_the_previous_cv(
     before = client.get("/me/cv", headers=auth_headers).json()
     chunks_before = count(session_maker, Chunk)
     monkeypatch.setattr(tasks.index_cv, "delay", broker_down)
-    monkeypatch.setattr(me_router, "ensure_queue", broker_down)
+    monkeypatch.setattr(cvs, "ensure_queue", broker_down)
 
     assert upload(client, auth_headers, make_pdf("Other CV text here.")).status_code == 503
 
@@ -174,7 +174,7 @@ def test_concurrent_upload_returns_409(
     session_maker: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    real = me_router._current_cv
+    real = cvs.current_cv
 
     def lookup_then_race(db: Any, user: Any) -> Any:
         found = real(db, user)
@@ -183,7 +183,7 @@ def test_concurrent_upload_returns_409(
             other.commit()
         return found
 
-    monkeypatch.setattr(me_router, "_current_cv", lookup_then_race)
+    monkeypatch.setattr(cvs, "current_cv", lookup_then_race)
 
     response = upload(client, auth_headers)
 
@@ -246,7 +246,7 @@ def test_ensure_queue_skips_the_broker_when_eager(monkeypatch: pytest.MonkeyPatc
     def broker_touched(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("broker must not be contacted")
 
-    monkeypatch.setattr(me_router.celery_app, "connection_for_write", broker_touched)
-    monkeypatch.setattr(me_router.settings, "task_always_eager", True)
+    monkeypatch.setattr(cvs.celery_app, "connection_for_write", broker_touched)
+    monkeypatch.setattr(cvs.settings, "task_always_eager", True)
 
     original_ensure_queue()

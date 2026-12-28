@@ -1,9 +1,10 @@
 """Pydantic schemas (request and response bodies)."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -19,6 +20,24 @@ from app.models import ApplicationStatus
 JOB_DESCRIPTION_MAX = 20_000
 CV_TEXT_MAX = 20_000
 
+# Largest value the INTEGER id columns can hold.
+DB_INT_MAX = 2**31 - 1
+
+
+def _assume_utc(value: datetime) -> datetime:
+    # SQLite drops the timezone; every stored time is UTC.
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _reject_timestamp(value: object) -> object:
+    # Pydantic would read a number as seconds since 1970.
+    if isinstance(value, int | float):
+        raise ValueError("use a YYYY-MM-DD date")
+    return value
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_assume_utc)]
+Day = Annotated[date, BeforeValidator(_reject_timestamp)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
@@ -33,6 +52,15 @@ def _clean_job_url(value: str | None) -> str | None:
     return value
 
 
+class TextBody(BaseModel):
+    """Base for bodies with free text: PostgreSQL cannot store NUL characters."""
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def drop_nul(cls, value: object) -> object:
+        return value.replace("\x00", "") if isinstance(value, str) else value
+
+
 class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -43,7 +71,7 @@ class UserRead(BaseModel):
 
     id: int
     email: str
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class Token(BaseModel):
@@ -51,12 +79,12 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
-class ApplicationBase(BaseModel):
+class ApplicationBase(TextBody):
     company: Name
     position: Name
     job_url: str | None = Field(default=None, max_length=500)
     status: ApplicationStatus = ApplicationStatus.APPLIED
-    applied_at: date = Field(default_factory=date.today)
+    applied_at: Day = Field(default_factory=date.today)
     notes: str | None = Field(default=None, max_length=5000)
     job_description: str | None = Field(default=None, max_length=JOB_DESCRIPTION_MAX)
 
@@ -70,14 +98,14 @@ class ApplicationCreate(ApplicationBase):
     """Body for POST and PUT (full replace)."""
 
 
-class ApplicationUpdate(BaseModel):
+class ApplicationUpdate(TextBody):
     """Body for PATCH: every field optional."""
 
     company: Name | None = None
     position: Name | None = None
     job_url: str | None = Field(default=None, max_length=500)
     status: ApplicationStatus | None = None
-    applied_at: date | None = None
+    applied_at: Day | None = None
     notes: str | None = Field(default=None, max_length=5000)
     job_description: str | None = Field(default=None, max_length=JOB_DESCRIPTION_MAX)
 
@@ -102,8 +130,8 @@ class ApplicationRead(ApplicationBase):
     skills: list[str] | None = None
     experience_years: int | None = None
     seniority: str | None = None
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class StatsRead(BaseModel):
@@ -141,7 +169,7 @@ SuggestionList = Annotated[
 ]
 
 
-class MatchRequest(BaseModel):
+class MatchRequest(TextBody):
     """Body for POST /applications/{id}/match."""
 
     cv_text: (
@@ -190,7 +218,7 @@ class MatchRead(BaseModel):
     )
     error: str | None = None
     model: str
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class CVRead(BaseModel):
@@ -198,7 +226,7 @@ class CVRead(BaseModel):
     filename: str
     indexed: bool
     chunk_count: int
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class EvidenceRead(BaseModel):

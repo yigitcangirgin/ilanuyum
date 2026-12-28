@@ -1,1 +1,1 @@
-"""İlanUyum job application tracker."""
+"""Linefit job application tracker."""
