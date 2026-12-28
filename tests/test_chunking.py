@@ -85,3 +85,46 @@ def test_section_headings_are_not_chunks():
         "Languages: Python, SQL, C#, JavaScript (basic), HTML/CSS",
         "SQL, AWS, GCP, CI/CD PIPELINES",
     ]
+
+
+def test_sentences_wrapped_by_a_pdf_are_joined():
+    text = (
+        "Python, SQL, FastAPI, Django, SQLAlchemy, Alembic, PostgreSQL,\n"
+        "Docker Compose, GitHub Actions\n"
+        "Parcel Tracker: FastAPI service with JWT auth, a shipment state\n"
+        "machine and an event history table; tested with pytest.\n"
+        "Task Board: Django app with permissions\n"
+    )
+    assert split_into_chunks(text, from_pdf=True) == [
+        "Python, SQL, FastAPI, Django, SQLAlchemy, Alembic, PostgreSQL, "
+        "Docker Compose, GitHub Actions",
+        "Parcel Tracker: FastAPI service with JWT auth, a shipment state "
+        "machine and an event history table; tested with pytest.",
+        "Task Board: Django app with permissions",
+    ]
+
+
+def test_separate_lines_are_not_joined():
+    text = (
+        "python and django in production\n"
+        "docker and linux in production\n"
+        "- A bullet that is long enough to have been wrapped here\n"
+        "- another bullet that starts in lower case\n"
+    )
+    assert len(split_into_chunks(text, from_pdf=True)) == 4
+
+
+def test_pasted_postings_keep_one_requirement_per_line():
+    lines = [
+        "abgeschlossenes Studium der Informatik oder eine vergleichbare Ausbildung",
+        "sehr gute Deutschkenntnisse in Wort und Schrift sowie gutes Englisch",
+        "Experience with relational databases, data modelling and code review,",
+        "Good written English and Dutch",
+    ]
+    assert split_into_chunks("\n".join(lines)) == lines
+
+
+def test_a_heading_is_not_joined_to_the_line_before_it():
+    text = "Built a parcel tracking service with FastAPI, PostgreSQL, Docker,\nWORK EXPERIENCE\n"
+    assert len(split_into_chunks(text, from_pdf=True)) == 1
+    assert "EXPERIENCE" not in split_into_chunks(text, from_pdf=True)[0]

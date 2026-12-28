@@ -33,7 +33,7 @@ DEMO_POSTINGS: list[dict[str, str]] = [
             "- Model data in PostgreSQL with SQLAlchemy\n"
             "- Write tests with pytest\n"
             "- Run background jobs on Celery\n"
-            "- Nice to have: Docker and CI pipelines\n"
+            "- Nice to have: Docker and Docker Compose\n"
             "- 0-2 years of experience"
         ),
     },

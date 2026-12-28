@@ -157,7 +157,7 @@ def index_cv(cv_id: int) -> None:
         if cv is None:
             return
         owner_id, text = cv.owner_id, cv.text
-        pieces = split_into_chunks(text)
+        pieces = split_into_chunks(text, from_pdf=True)
         vectors = embedder_factory().embed(pieces) if pieces else []
 
         db.expire_all()

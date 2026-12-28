@@ -22,11 +22,22 @@ GEMINI_SKILL_MIN_SIMILARITY = 0.80
 _I = re.IGNORECASE
 # Lines that describe the job, the team or the company rather than what the candidate needs.
 _NOT_REQUIREMENT = re.compile(
-    r"^(?:we|we're|our|wij|onze|ons|wir|unser\w*|"
+    r"^(?:(?:we|wij|wir)(?!\s+(?:require|expect|need|erwarten|verwachten|vragen)\b)|"
+    r"we're|our|onze|ons|unser\w*|"
     r"you will|you'll|je gaat|jij gaat|du wirst|"
-    r"(?:you|je|jij|du)\s+(?!have\b|bring\b|are\b|know\b|speak\b|can\b|hold\b|"
-    r"hebt\b|heb\b|bent\b|beschikt\b|spreekt\b|kent\b|kunt\b|"
-    r"hast\b|bist\b|bringst\b|verfügst\b|sprichst\b|kennst\b|kannst\b)\w+)\b",
+    r"(?:you|je|jij|du)\s+(?!have\b|bring\b|are\b|know\b|speak\b|can\b|hold\b|must\b|should\b|need\b|possess\b|(?:already|also|ideally)\b|"
+    r"hebt\b|heb\b|bent\b|beschikt\b|spreekt\b|kent\b|kunt\b|moet\b|beheerst\b|"
+    r"hast\b|bist\b|bringst\b|verfügst\b|sprichst\b|kennst\b|kannst\b|musst\b|solltest\b|besitzt\b|beherrschst\b)\w+)\b",
+    _I,
+)
+# "Join the team behind our product": about the job, unless it also names a skill.
+_ABOUT_US = re.compile(
+    r"^(?:join|help|build|shape|grow|work(?!\s+(?:experience|permit)))\b.*\bour\b", _I
+)
+# Asks for nothing, so no CV can miss it.
+_NO_EXPERIENCE = re.compile(
+    r"^(?:no|keine?|geen)\s+(?:[\w-]+\s+){0,3}(?:experience|\w*erfahrung|ervaring)\b"
+    r"(?!.*\b(?:but|however|aber|jedoch|sondern|maar|echter)\b)",
     _I,
 )
 _ANY_OF = re.compile(r"\b(?:or|oder|veya|ya da)\b", _I)
@@ -77,7 +88,12 @@ def best_similarities(rows: list[list[float]], others: list[list[float]]) -> lis
 
 
 def is_requirement(text: str) -> bool:
-    return not is_heading(text) and _NOT_REQUIREMENT.match(text) is None
+    if is_heading(text) or _NOT_REQUIREMENT.match(text):
+        return False
+    found = extract(text)
+    if found.skills:
+        return True
+    return not (found.experience_years == 0 or _NO_EXPERIENCE.match(text) or _ABOUT_US.match(text))
 
 
 def _skill_match(requirement: str, cv_skills: dict[str, list[int]]) -> list[int] | None:

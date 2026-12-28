@@ -11,8 +11,6 @@ from app.ranking import Coverage, cover_threshold, coverage, skill_min_similarit
 from app.schemas import EvidenceRead, RankedApplication, RankingRead
 from app.services.cvs import current_cv
 
-EVIDENCE_LIMIT = 5
-
 Embedded = list[tuple[str, list[float]]]
 
 
@@ -48,7 +46,7 @@ def _to_read(application: Application, result: Coverage) -> RankedApplication:
                 similarity=round(item.similarity, 2),
                 covered=item.covered,
             )
-            for item in result.evidence[:EVIDENCE_LIMIT]
+            for item in result.evidence
         ],
     )
 

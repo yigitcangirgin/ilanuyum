@@ -145,7 +145,7 @@ def test_matches_require_auth(client: TestClient) -> None:
     assert client.get("/me/matches").status_code == 401
 
 
-def test_evidence_flags_gaps_and_is_capped_at_five(
+def test_evidence_lists_every_requirement(
     client: TestClient, auth_headers: Headers, make_application: MakeApplication
 ) -> None:
     upload_cv(client, auth_headers)
@@ -165,8 +165,8 @@ def test_evidence_flags_gaps_and_is_capped_at_five(
     item = client.get("/me/matches", headers=auth_headers).json()["items"][0]
 
     assert item["total"] >= 6
-    assert len(item["evidence"]) == 5
-    assert sum(e["covered"] for e in item["evidence"]) == min(item["covered"], 5)
+    assert len(item["evidence"]) == item["total"]
+    assert sum(e["covered"] for e in item["evidence"]) == item["covered"]
     flags = [e["covered"] for e in item["evidence"]]
     assert flags == sorted(flags, reverse=True)
 
