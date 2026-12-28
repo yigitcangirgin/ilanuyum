@@ -24,6 +24,12 @@ def test_javascript_is_not_java():
     assert skills("JavaScript ve TypeScript") == ["JavaScript", "TypeScript"]
 
 
+def test_state_management_is_a_frontend_skill():
+    assert skills("State management and component testing") == ["State management"]
+    assert skills("Redux Toolkit or Zustand") == ["State management"]
+    assert skills("a shipment state machine") == []
+
+
 def test_java_next_to_javascript():
     assert skills("Java veya JavaScript") == ["Java", "JavaScript"]
 

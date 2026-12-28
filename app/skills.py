@@ -26,6 +26,9 @@ SKILL_PATTERNS: dict[str, re.Pattern[str]] = {
     "Flask": re.compile(r"\bflask\b", _I),
     "Spring": re.compile(r"\bspring(?:\s?boot)?\b", _I),
     "React": re.compile(r"\bReact(?:\.?js)?\b|\breactjs\b"),
+    "State management": re.compile(
+        r"\bstate[\s-]management\b|\bredux\b|\bzustand\b|\bmobx\b|\bngrx\b|\bpinia\b|\bvuex\b", _I
+    ),
     "Node.js": re.compile(r"\bnode(?:\.?js)?\b", _I),
     "SQLAlchemy": re.compile(r"\bsqlalchemy\b", _I),
     "Celery": re.compile(r"\bcelery\b", _I),
@@ -52,6 +55,7 @@ SHOWN_BY: dict[str, tuple[str, ...]] = {
     "JavaScript": ("TypeScript", "React", "Node.js"),
     "Python": ("Django", "FastAPI", "Flask"),
     "Java": ("Spring",),
+    "State management": ("React",),
     "C#": (".NET",),
     ".NET": ("C#",),
 }

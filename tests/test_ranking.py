@@ -146,6 +146,8 @@ def test_a_similar_line_is_a_gap_when_the_cv_lacks_its_skills():
     cv = [("Python, SQL, FastAPI, Django, PostgreSQL, pytest, Docker", NEAR)]
     assert coverage([("Spring Boot and Hibernate", NEAR)], cv).covered == 0
     assert coverage([("Kubernetes deployments", NEAR)], cv).covered == 0
+    # A shipment "state machine" is close to it, but it is a frontend skill.
+    assert coverage([("State management and component testing", NEAR)], cv).covered == 0
     # One of the skills is there, so the similarity decides.
     assert coverage([("Docker and Kubernetes", NEAR)], cv).covered == 1
     # No known skill is named, so the similarity decides.
@@ -156,6 +158,8 @@ def test_a_related_skill_keeps_a_similar_line_covered():
     cv = [("Designed PostgreSQL schemas", NEAR)]
     assert coverage([("Good knowledge of SQL", NEAR)], cv).covered == 1
     assert coverage([("Good knowledge of SQL", FAR)], cv).covered == 0
+    react = [("Built the web app in React", NEAR)]
+    assert coverage([("State management and component testing", NEAR)], react).covered == 1
 
 
 def test_thresholds_follow_the_embedding_provider(monkeypatch):
