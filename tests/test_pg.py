@@ -2,16 +2,18 @@
 
 import os
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
 from app.config import settings
+from app.counters import DatabaseCounters
 from app.embeddings import EMBEDDING_DIM
 from app.models import Application, Chunk, User
 from tests.test_migrations import ROOT
@@ -97,3 +99,10 @@ def test_chunk_needs_exactly_one_owner_document(pg_engine: Engine, with_cv: bool
         )
         with pytest.raises(IntegrityError):
             session.flush()
+
+
+def test_parallel_requests_do_not_lose_a_count(pg_engine: Engine) -> None:
+    counters = DatabaseCounters(sessionmaker(bind=pg_engine))
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        counts = list(pool.map(counters.incr, ["rl:test"] * 20))
+    assert sorted(counts) == list(range(1, 21))
