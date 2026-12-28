@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.cache as cache
 import app.models  # noqa: F401  # tabloların Base'e kayıt olması için
-import app.routers.me as me_router
+import app.services.cvs as cvs
 import app.tasks as tasks
 from app.database import Base, get_db
 from app.main import app
@@ -55,7 +55,7 @@ def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
 
 @pytest.fixture(autouse=True)
 def queue_up(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(me_router, "ensure_queue", lambda: None)
+    monkeypatch.setattr(cvs, "ensure_queue", lambda: None)
 
 
 @pytest.fixture

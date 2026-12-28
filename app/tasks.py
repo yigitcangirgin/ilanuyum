@@ -11,7 +11,7 @@ from app.cache import get_redis, invalidate_user
 from app.chunking import split_into_chunks
 from app.database import SessionLocal
 from app.embeddings import build_embedder
-from app.llm import LLMError, build_llm_client
+from app.llm import LLMError, LLMQuotaError, build_llm_client
 from app.match_status import MatchStatus, transition
 from app.matching import analyse_match, select_relevant
 from app.models import CV, Application, Chunk, MatchAnalysis
@@ -111,6 +111,9 @@ def _run_match_analysis(self: Task, analysis_id: int) -> None:
                 posting_chunks,
                 cv_chunks,
             )
+        except LLMQuotaError as exc:
+            _fail(db, analysis, str(exc))
+            return
         except LLMError as exc:
             if self.request.retries < self.max_retries:
                 raise self.retry(exc=exc, countdown=2**self.request.retries) from exc

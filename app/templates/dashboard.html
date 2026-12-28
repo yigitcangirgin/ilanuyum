@@ -1,29 +1,138 @@
 {% extends "base.html" %}
-{% block title %}İlanUyum - Dashboard{% endblock %}
+{% block title %}Dashboard - Linefit{% endblock %}
 {% block header_extra %}
+<nav class="app-nav" aria-label="Dashboard">
+  <a href="#matches">Matches</a>
+  <a href="#applications">Applications</a>
+  <a href="#cv">CV</a>
+  <a href="#analysis">AI analysis</a>
+</nav>
 <div class="user-box">
   <span id="user-email" class="user-email"></span>
   <button id="logout-btn" class="btn btn-ghost" type="button">Log out</button>
 </div>
 {% endblock %}
 {% block content %}
-<h1>İlanUyum dashboard</h1>
-
-<section class="stats" aria-label="Statistics">
-  <div class="stat stat-total"><span class="stat-label">Total</span><span class="stat-value" id="stat-total">0</span></div>
-  <div class="stat stat-applied"><span class="stat-label">Applied</span><span class="stat-value" id="stat-applied">0</span></div>
-  <div class="stat stat-interview"><span class="stat-label">Interview</span><span class="stat-value" id="stat-interview">0</span></div>
-  <div class="stat stat-offer"><span class="stat-label">Offer</span><span class="stat-value" id="stat-offer">0</span></div>
-  <div class="stat stat-rejected"><span class="stat-label">Rejected</span><span class="stat-value" id="stat-rejected">0</span></div>
+<div class="container app">
+<section class="view" id="view-matches" aria-labelledby="ranking-title">
+  <h1 id="ranking-title">Best matches</h1>
+  <p class="view-intro">Your saved postings, ranked by how many of their requirements your CV covers.</p>
+  <details class="explain">
+    <summary>How is this calculated?</summary>
+    <p>Each requirement is compared with every line of your CV by meaning and by the skills it names. <span class="hl">Highlighted</span> requirements have a CV line that covers them, shown beside them. <span class="gap">Underlined</span> ones do not. The percentage is the covered share. Lines that only describe the company are left out.</p>
+    <p>Treat it as a way to sort postings, not as a verdict. If a skill you have is marked as not found, try describing it in a full sentence in your CV.</p>
+  </details>
+  <ol id="ranking" class="ranking"></ol>
+  <div id="ranking-empty" class="empty" hidden>
+    <p id="ranking-message"></p>
+    <a id="ranking-next" class="btn btn-primary" href="#cv">Upload your CV</a>
+  </div>
+  <p id="ranking-pending" class="hint" role="status" hidden></p>
 </section>
 
-<section class="card" aria-labelledby="skills-title">
-  <h2 id="skills-title">Most requested skills</h2>
-  <ul id="skill-stats" class="tags"></ul>
-  <p id="skills-empty" class="empty" hidden>Add job descriptions to see which skills come up most.</p>
+<section class="view" id="view-applications" aria-labelledby="list-title" hidden>
+  <div class="view-head">
+    <h1 id="list-title">Applications</h1>
+    <button id="add-open" class="btn btn-primary" type="button">Add application</button>
+  </div>
+  <p class="view-intro">Every job you applied for and where it stands. Add the job description to have it matched against your CV.</p>
+  <dl class="stats" aria-label="Statistics">
+    <div class="stat"><dt>Total</dt><dd id="stat-total">0</dd></div>
+    <div class="stat stat-applied"><dt>Applied</dt><dd id="stat-applied">0</dd></div>
+    <div class="stat stat-interview"><dt>Interview</dt><dd id="stat-interview">0</dd></div>
+    <div class="stat stat-offer"><dt>Offer</dt><dd id="stat-offer">0</dd></div>
+    <div class="stat stat-rejected"><dt>Rejected</dt><dd id="stat-rejected">0</dd></div>
+  </dl>
+  <div class="filter">
+    <label for="status-filter">Show</label>
+    <select id="status-filter">
+      <option value="">All statuses</option>
+      <option value="applied">Applied</option>
+      <option value="interview">Interview</option>
+      <option value="offer">Offer</option>
+      <option value="rejected">Rejected</option>
+    </select>
+  </div>
+  <p class="form-error" id="list-error" role="alert" hidden></p>
+  <table class="app-table">
+    <thead>
+      <tr><th scope="col">Company</th><th scope="col">Skills in the posting</th><th scope="col">Applied</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+    </thead>
+    <tbody id="app-rows"></tbody>
+  </table>
+  <p id="empty-msg" class="empty" hidden>No applications here yet.</p>
+
+  <section class="skills-panel" aria-labelledby="skills-title">
+    <h2 id="skills-title">Most requested skills</h2>
+    <ul id="skill-stats" class="tags"></ul>
+    <p id="skills-empty" class="empty" hidden>Add job descriptions to see which skills come up most.</p>
+  </section>
 </section>
 
-<section class="card" aria-labelledby="add-title">
+<section class="view view-narrow" id="view-cv" aria-labelledby="cv-title" hidden>
+  <h1 id="cv-title">Your CV</h1>
+  <p class="view-intro">One CV is compared with all of your postings.</p>
+  <div class="cv-row">
+    <p id="cv-status" class="cv-status" role="status" aria-live="polite">No CV uploaded yet.</p>
+    <button id="cv-delete" class="btn btn-danger" type="button" hidden>Delete CV</button>
+  </div>
+  <form id="cv-form" class="cv-form" novalidate>
+    <div class="field">
+      <label for="cv-file">Upload a PDF (max 2 MB)</label>
+      <input id="cv-file" name="file" type="file" accept="application/pdf,.pdf">
+    </div>
+    <button class="btn btn-primary" type="submit">Upload CV</button>
+  </form>
+  <p class="form-error" id="cv-error" role="alert" hidden></p>
+  <h2 class="cv-facts-title">What happens to your CV</h2>
+  <ul class="cv-facts">
+    <li>Its text is stored, split into lines, so postings can be matched against it. The PDF itself is not kept.</li>
+    <li>{% if hosted_embeddings %}The lines are sent to Google’s Gemini API to be turned into vectors.{% else %}The lines are turned into vectors on this server.{% endif %}</li>
+    <li>A new upload replaces the current CV.</li>
+    <li>Deleting the CV removes the text and its vectors. Finished AI analyses keep the lines they quoted.</li>
+  </ul>
+</section>
+
+<section class="view" id="view-analysis" aria-labelledby="match-title" hidden>
+  <h1 id="match-title">AI analysis</h1>
+  <p class="view-intro">A language model reads one posting next to your CV and gives its opinion. Your CV text and the posting are sent to the model’s provider, and the score can differ from the one under Matches.</p>
+  <div class="analysis-grid">
+    <form id="match-form" novalidate>
+      <div class="field">
+        <label for="m-application">Application</label>
+        <select id="m-application" name="application" required></select>
+      </div>
+      <div class="field">
+        <label for="m-cv">CV text (optional)</label>
+        <textarea id="m-cv" name="cv_text" rows="8" maxlength="20000" aria-describedby="m-cv-hint"></textarea>
+        <span class="hint" id="m-cv-hint">Leave empty to use your uploaded CV. Pasted text is only kept until the analysis finishes.</span>
+      </div>
+      <p class="form-error" id="match-error" role="alert" hidden></p>
+      <button class="btn btn-primary" type="submit">Analyze</button>
+    </form>
+    <div>
+      <p id="match-status" class="match-status" role="status" aria-live="polite" hidden></p>
+      <p id="match-placeholder" class="empty">Choose an application to get a score, the matched and missing skills, and suggested edits.</p>
+      <div id="match-result" class="match-result" hidden>
+        <p class="score"><span id="match-score"></span><span class="score-max">/100</span></p>
+        <p id="match-summary"></p>
+        <h2>Matched</h2>
+        <ul id="match-matched" class="tags"></ul>
+        <h2>Missing</h2>
+        <ul id="match-missing" class="tags"></ul>
+        <h2>Suggestions</h2>
+        <ul id="match-suggestions"></ul>
+        <div id="match-evidence-block" hidden>
+          <h2>Cited in your CV</h2>
+          <ul id="match-evidence"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</div>
+
+<dialog id="add-dialog" class="dialog" aria-labelledby="add-title">
   <h2 id="add-title">Add application</h2>
   <form id="add-form" class="add-grid" novalidate>
     <div class="field">
@@ -34,9 +143,10 @@
       <label for="f-position">Position</label>
       <input id="f-position" name="position" type="text" maxlength="200" required>
     </div>
-    <div class="field">
-      <label for="f-url">Job URL</label>
-      <input id="f-url" name="job_url" type="url" maxlength="500" placeholder="https://">
+    <div class="field field-wide">
+      <label for="f-description">Job description</label>
+      <textarea id="f-description" name="job_description" rows="7" maxlength="20000" aria-describedby="f-description-hint"></textarea>
+      <span class="hint" id="f-description-hint">Paste the full posting. Matching and skill extraction read this text.</span>
     </div>
     <div class="field">
       <label for="f-status">Status</label>
@@ -52,97 +162,21 @@
       <input id="f-date" name="applied_at" type="date" required>
     </div>
     <div class="field field-wide">
-      <label for="f-description">Job description</label>
-      <textarea id="f-description" name="job_description" rows="4" maxlength="20000" placeholder="Paste the job posting to extract skills and run a match analysis"></textarea>
+      <label for="f-url">Link to the posting (optional)</label>
+      <input id="f-url" name="job_url" type="url" maxlength="500" placeholder="https://">
     </div>
     <div class="field field-wide">
-      <label for="f-notes">Notes</label>
+      <label for="f-notes">Notes (optional)</label>
       <textarea id="f-notes" name="notes" rows="2" maxlength="5000"></textarea>
     </div>
     <p class="form-error field-wide" id="add-error" role="alert" hidden></p>
-    <div class="field-wide"><button class="btn btn-primary" type="submit">Add application</button></div>
+    <div class="field-wide dialog-actions">
+      <button id="add-cancel" class="btn btn-ghost" type="button">Cancel</button>
+      <button class="btn btn-primary" type="submit">Add application</button>
+    </div>
   </form>
-</section>
-
-<section class="card" aria-labelledby="list-title">
-  <div class="list-head">
-    <h2 id="list-title">Applications</h2>
-    <div class="filter">
-      <label for="status-filter">Filter</label>
-      <select id="status-filter">
-        <option value="">All statuses</option>
-        <option value="applied">Applied</option>
-        <option value="interview">Interview</option>
-        <option value="offer">Offer</option>
-        <option value="rejected">Rejected</option>
-      </select>
-    </div>
-  </div>
-  <p class="form-error" id="list-error" role="alert" hidden></p>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr><th>Company</th><th>Position</th><th>Applied</th><th>Status</th><th>Skills</th><th>Notes</th><th><span class="sr-only">Actions</span></th></tr>
-      </thead>
-      <tbody id="app-rows"></tbody>
-    </table>
-  </div>
-  <p id="empty-msg" class="empty" hidden>No applications yet. Add your first one above.</p>
-</section>
-
-<section class="card" aria-labelledby="cv-title">
-  <h2 id="cv-title">Your CV</h2>
-  <form id="cv-form" class="cv-form" novalidate>
-    <div class="field">
-      <label for="cv-file">Upload a PDF (max 2 MB)</label>
-      <input id="cv-file" name="file" type="file" accept="application/pdf,.pdf">
-    </div>
-    <button class="btn btn-primary" type="submit">Upload</button>
-  </form>
-  <p class="form-error" id="cv-error" role="alert" hidden></p>
-  <div class="cv-row">
-    <p id="cv-status" class="cv-status" role="status" aria-live="polite">No CV uploaded yet.</p>
-    <button id="cv-delete" class="btn btn-danger" type="button" hidden>Delete CV</button>
-  </div>
-  <span class="hint">The text of your CV is stored so postings can be matched against it. Deleting the CV removes the text and its embeddings.</span>
-</section>
-
-<section class="card" aria-labelledby="ranking-title">
-  <h2 id="ranking-title">Best matches</h2>
-  <ol id="ranking" class="ranking"></ol>
-  <p id="ranking-empty" class="empty">Upload a CV to rank your job postings.</p>
-  <p id="ranking-pending" class="hint" hidden></p>
-</section>
-
-<section class="card" aria-labelledby="match-title">
-  <h2 id="match-title">Match analysis</h2>
-  <form id="match-form" novalidate>
-    <div class="field">
-      <label for="m-application">Application</label>
-      <select id="m-application" name="application" required></select>
-    </div>
-    <div class="field">
-      <label for="m-cv">Your CV (plain text, optional)</label>
-      <textarea id="m-cv" name="cv_text" rows="6" maxlength="20000" placeholder="Leave empty to use your uploaded CV"></textarea>
-      <span class="hint">Leave empty to use your uploaded CV. Pasted text is only kept until the analysis finishes.</span>
-    </div>
-    <p class="form-error" id="match-error" role="alert" hidden></p>
-    <button class="btn btn-primary" type="submit">Analyze</button>
-  </form>
-  <p id="match-status" class="match-status" role="status" aria-live="polite" hidden></p>
-  <div id="match-result" class="match-result" hidden>
-    <p class="score"><span id="match-score"></span><span class="score-max">/100</span></p>
-    <p id="match-summary"></p>
-    <h3>Matched</h3>
-    <ul id="match-matched" class="tags"></ul>
-    <h3>Missing</h3>
-    <ul id="match-missing" class="tags"></ul>
-    <h3>Suggestions</h3>
-    <ul id="match-suggestions"></ul>
-    <div id="match-evidence-block" hidden>
-      <h3>Cited in your CV</h3>
-      <ul id="match-evidence"></ul>
-    </div>
-  </div>
-</section>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', path='js/dashboard/index.js') }}"></script>
 {% endblock %}

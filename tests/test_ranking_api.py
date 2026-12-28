@@ -169,3 +169,27 @@ def test_evidence_flags_gaps_and_is_capped_at_five(
     assert sum(e["covered"] for e in item["evidence"]) == min(item["covered"], 5)
     flags = [e["covered"] for e in item["evidence"]]
     assert flags == sorted(flags, reverse=True)
+
+
+def test_ranking_uses_the_provider_threshold(
+    client: TestClient,
+    auth_headers: Headers,
+    make_application: MakeApplication,
+    monkeypatch,
+) -> None:
+    import app.services.matches as matches
+
+    seen = []
+    real_coverage = matches.coverage
+
+    def spy(requirements, cv, threshold, skill_floor):
+        seen.append((threshold, skill_floor))
+        return real_coverage(requirements, cv, threshold, skill_floor)
+
+    monkeypatch.setattr(matches, "coverage", spy)
+    monkeypatch.setattr(matches, "cover_threshold", lambda: 0.9)
+    monkeypatch.setattr(matches, "skill_min_similarity", lambda: 0.8)
+    upload_cv(client, auth_headers)
+    make_application(auth_headers, job_description=PYTHON_POSTING)
+    assert client.get("/me/matches", headers=auth_headers).status_code == 200
+    assert seen == [(0.9, 0.8)]

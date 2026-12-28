@@ -13,7 +13,14 @@ from sqlalchemy import select
 
 import app.tasks as tasks
 from app.config import settings
-from app.llm import AnthropicClient, LLMError, OpenAIClient, build_llm_client
+from app.llm import (
+    QUOTA_MESSAGE,
+    AnthropicClient,
+    LLMError,
+    LLMQuotaError,
+    OpenAIClient,
+    build_llm_client,
+)
 from app.matching import SYSTEM_PROMPT, analyse_match, parse_match_result
 from app.models import Chunk, MatchAnalysis
 from app.schemas import CV_TEXT_MAX
@@ -317,8 +324,8 @@ def test_openai_client_request_and_response():
 
 @pytest.mark.parametrize("client_cls", [AnthropicClient, OpenAIClient])
 def test_clients_raise_llm_error_on_http_error(client_cls):
-    client = client_cls("k", "m", transport=_transport(429, {"error": "rate limited"}, []))
-    with pytest.raises(LLMError, match="429"):
+    client = client_cls("k", "m", transport=_transport(500, {"error": "server error"}, []))
+    with pytest.raises(LLMError, match="500"):
         client.complete("sys", "hello")
 
 
@@ -640,3 +647,66 @@ def test_uploaded_cv_text_is_capped_in_the_prompt(client, auth_headers, make_app
     cv_part = prompt.split("<cv>\n", 1)[1].split("\n</cv>", 1)[0]
     assert len(long_cv) > CV_TEXT_MAX
     assert 0 < len(cv_part) <= CV_TEXT_MAX
+
+
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
+OK_BODY = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+
+
+def test_openai_client_uses_base_url():
+    seen: list[httpx.Request] = []
+    client = OpenAIClient("k", "m", transport=_transport(200, OK_BODY, seen), base_url=GEMINI_BASE)
+    client.complete("s", "u")
+    assert str(seen[0].url) == GEMINI_BASE + "chat/completions"
+
+
+def test_openai_client_json_mode_off_omits_response_format():
+    seen: list[httpx.Request] = []
+    client = OpenAIClient("k", "m", transport=_transport(200, OK_BODY, seen), json_mode=False)
+    client.complete("s", "u")
+    assert "response_format" not in json.loads(seen[0].content)
+
+
+def test_build_llm_client_passes_base_url_and_json_mode(monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "openai")
+    monkeypatch.setattr(settings, "openai_api_key", "k")
+    monkeypatch.setattr(settings, "llm_base_url", "https://example.test/v1")
+    monkeypatch.setattr(settings, "llm_json_mode", False)
+    client = build_llm_client()
+    assert isinstance(client, OpenAIClient)
+    assert client.url == "https://example.test/v1/chat/completions"
+    assert client.json_mode is False
+
+
+def test_post_json_429_raises_quota_error():
+    client = OpenAIClient("k", "m", transport=_transport(429, {"error": "quota"}, []))
+    with pytest.raises(LLMQuotaError, match="quota is used up"):
+        client.complete("s", "u")
+
+
+def test_quota_error_fails_without_retry(client, auth_headers, make_application, use_llm):
+    fake = use_llm(LLMQuotaError(QUOTA_MESSAGE), VALID_ANSWER)
+    application = make_application(auth_headers, job_description=JOB)
+
+    match_id = _match(client, auth_headers, application["id"]).json()["id"]
+
+    body = _get(client, auth_headers, application["id"], match_id).json()
+    assert body["status"] == "failed"
+    assert body["error"] == QUOTA_MESSAGE
+    assert len(fake.calls) == 1
+
+
+def test_daily_limit_is_shared_by_all_users(
+    client, auth_headers, other_auth_headers, make_application, use_llm, monkeypatch
+):
+    use_llm(VALID_ANSWER, VALID_ANSWER)
+    monkeypatch.setattr(settings, "match_daily_limit", 1)
+    first = make_application(auth_headers, job_description=JOB)
+    second = make_application(other_auth_headers, job_description=JOB)
+
+    assert _match(client, auth_headers, first["id"]).status_code == 202
+    response = _match(client, other_auth_headers, second["id"])
+
+    assert response.status_code == 429
+    assert "daily analysis limit" in response.json()["detail"]
+    assert "Retry-After" in response.headers

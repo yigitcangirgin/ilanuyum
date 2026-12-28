@@ -27,6 +27,8 @@ SKILL_PATTERNS: dict[str, re.Pattern[str]] = {
     "Spring": re.compile(r"\bspring(?:\s?boot)?\b", _I),
     "React": re.compile(r"\bReact(?:\.?js)?\b|\breactjs\b"),
     "Node.js": re.compile(r"\bnode(?:\.?js)?\b", _I),
+    "SQLAlchemy": re.compile(r"\bsqlalchemy\b", _I),
+    "Celery": re.compile(r"\bcelery\b", _I),
     "Docker": re.compile(r"\bdocker\b", _I),
     "Kubernetes": re.compile(r"\bkubernetes\b|\bk8s\b", _I),
     "AWS": re.compile(r"\baws\b|\bamazon web services\b", _I),

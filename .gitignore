@@ -6,6 +6,8 @@ venv/
 
 # Ortam degiskenleri (sifreler burada, GitHub'a gitmemeli)
 .env
+.env.local
+.vercel/
 
 # Yerel veritabani
 *.db
@@ -15,6 +17,9 @@ venv/
 .ruff_cache/
 .coverage
 htmlcov/
+.hypothesis/
+.schemathesis/
+test-results/
 
 # IDE / OS
 .vscode/

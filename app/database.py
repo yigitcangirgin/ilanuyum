@@ -13,6 +13,8 @@ _is_sqlite = settings.database_url.startswith("sqlite")
 engine = create_engine(
     settings.database_url,
     connect_args={"check_same_thread": False} if _is_sqlite else {},
+    # Neon closes idle connections; check each one before use instead of failing the request.
+    pool_pre_ping=not _is_sqlite,
 )
 
 if _is_sqlite:

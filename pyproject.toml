@@ -18,18 +18,31 @@ dependencies = [
     "httpx>=0.27",
     "celery>=5.4",
     "redis>=5.0",
-    "fastembed>=0.7",
     "pgvector>=0.4",
     "pypdf>=5.0",
     "numpy>=2.0",
 ]
 
+[project.optional-dependencies]
+# The local embedding model. Hosts that use the Gemini API install without it.
+local = ["fastembed>=0.7"]
+
 [dependency-groups]
 dev = [
+    "axe-playwright-python>=0.1.10",
     "fakeredis>=2.23",
+    "fastembed>=0.7",
     "pytest>=8.0",
+    "pytest-playwright>=0.10.0",
     "ruff>=0.6",
+    "schemathesis>=4.36.5",
 ]
+
+[tool.vercel]
+entrypoint = "app.main:app"
+
+[tool.vercel.scripts]
+build = "python deploy/vercel/build.py"
 
 [tool.ruff]
 line-length = 100
@@ -41,4 +54,8 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["pg: needs a PostgreSQL database with pgvector (TEST_DATABASE_URL)"]
+markers = [
+    "pg: needs a PostgreSQL database with pgvector (TEST_DATABASE_URL)",
+    "e2e: drives a real browser (uv run playwright install chromium)",
+]
+addopts = "-m 'not e2e'"

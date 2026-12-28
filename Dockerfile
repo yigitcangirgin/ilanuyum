@@ -9,7 +9,7 @@ WORKDIR /app
 
 # Bagimliliklar once kopyalanir ki Docker katman onbellegi calissin (uv.lock* yoksa da sorun degil).
 COPY pyproject.toml uv.lock* ./
-RUN uv sync --no-dev --no-install-project
+RUN uv sync --no-dev --extra local --no-install-project
 
 COPY app ./app
 COPY alembic ./alembic

@@ -1,13 +1,185 @@
 {% extends "base.html" %}
-{% block title %}İlanUyum - Job application tracker{% endblock %}
+{% block title %}Linefit: does your CV say so?{% endblock %}
+{% block header_extra %}
+<nav class="site-nav" aria-label="Main">
+  <a class="nav-optional" href="#how">How it works</a>
+  <a class="nav-optional" href="#score">The score</a>
+  <a class="nav-optional" href="#built">How it is built</a>
+  <a href="#login-title">Log in</a>
+</nav>
+{% endblock %}
 {% block content %}
 <section class="hero">
-  <h1>İlanUyum</h1>
-  <p class="lead">Track every job application in one place: where you applied, where you stand, what is next.</p>
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <h1>Does your CV <mark>say so?</mark></h1>
+      <p class="lead">Linefit takes a job posting, highlights every requirement your CV backs up with a real sentence, and underlines the ones it doesn’t.</p>
+      <div class="hero-actions">
+        {% if demo_enabled %}
+        <button id="demo-button" class="btn btn-marker" type="button">Try the demo</button>
+        <a class="hero-link" href="#register-title">Create an account</a>
+        {% else %}
+        <a class="btn btn-marker" href="#register-title">Create an account</a>
+        <a class="hero-link" href="#login-title">Log in</a>
+        {% endif %}
+      </div>
+      {% if demo_enabled %}
+      <p class="demo-note" id="demo-note" role="status">No sign-up. You get a private copy with sample postings and a sample CV, deleted after 24 hours.</p>
+      <p class="form-error" id="demo-error" role="alert" hidden></p>
+      {% endif %}
+    </div>
+
+    <figure class="papers" id="papers">
+      <figcaption class="sr-only">Example: a job posting next to a CV. Two requirements are linked to the CV sentences that cover them. Two are marked as not found.</figcaption>
+      <div class="paper paper-posting">
+        <p class="paper-title">Backend Developer</p>
+        <p class="paper-sub">Example job posting</p>
+        <ul>
+          <li><span class="hl" data-from="api">REST APIs with Python and FastAPI</span></li>
+          <li><span class="hl" data-from="tracking">Shipment tracking experience</span></li>
+          <li><span class="gap">Kafka event streaming</span><span class="gap-note">Not found in your CV</span></li>
+          <li><span class="gap">Kubernetes deployments</span><span class="gap-note">Not found in your CV</span></li>
+        </ul>
+      </div>
+      <div class="paper paper-cv">
+        <p class="paper-title">Alex Morgan</p>
+        <p class="paper-sub">Example CV</p>
+        <ul>
+          <li><span class="hl" data-to="api">Builds tested REST APIs</span> with FastAPI, PostgreSQL and Docker</li>
+          <li>Software Intern, Example Labs: built a Python web app with a SQL database</li>
+          <li><span class="hl" data-to="tracking">Parcel Tracker API</span> with JWT auth and a shipment state machine</li>
+          <li>B.Sc. Software Engineering</li>
+        </ul>
+      </div>
+      <svg class="wires" aria-hidden="true"></svg>
+    </figure>
+  </div>
 </section>
 
-<div class="auth-grid">
-  <section class="card" aria-labelledby="register-title">
+<section class="container how" id="how" aria-labelledby="how-title">
+  <h2 id="how-title">From posting to answer</h2>
+  <ol class="steps">
+    <li>
+      <h3>Save the posting</h3>
+      <p>Paste the job description when you add an application. Skills, years of experience and seniority are pulled out for you.</p>
+    </li>
+    <li>
+      <h3>Upload your CV once</h3>
+      <p>One PDF is enough. It is split into sentences and compared with every posting you have saved.</p>
+    </li>
+    <li>
+      <h3>See what is covered</h3>
+      <p>Your postings are ranked by how many requirements your CV covers, with the sentence behind each one.</p>
+    </li>
+  </ol>
+  <div class="extras">
+    <div>
+      <h3>Track where you stand</h3>
+      <p>Applied, interview, offer, rejected. Change a status in the list and the counts follow.</p>
+    </div>
+    <div>
+      <h3>Ask for a second opinion</h3>
+      <p>An optional AI analysis lists matched and missing skills, suggests edits, and quotes the CV lines it relied on.</p>
+    </div>
+    <div>
+      <h3>Remove your CV any time</h3>
+      <p>Deleting it also deletes the stored text and its embeddings.</p>
+    </div>
+  </div>
+</section>
+
+<section class="score-section" id="score" aria-labelledby="score-title">
+  <div class="container score-grid">
+    <div class="score-copy">
+      <h2 id="score-title">A score you can check</h2>
+      <p>Linefit compares meaning, not just matching words. A sentence model turns every line of the posting and the CV into a vector, and each requirement is paired with the closest line in the CV.</p>
+      <p>If the pair is similar enough, or the CV names the skill the line asks for, the requirement counts as covered. A line that asks for years of experience also needs those years in the CV. The score is the covered share: here 2 of 4, so 50%.</p>
+      <p>Every covered requirement shows the CV line behind it, so you can disagree with it.</p>
+    </div>
+    <figure class="similarity">
+      <figcaption>Similarity between the example posting and CV above</figcaption>
+      <ul>
+        <li><span class="sim-name">REST APIs with Python and FastAPI</span><span class="sim-value">0.75</span><span class="sim-track"></span></li>
+        <li><span class="sim-name">Shipment tracking experience</span><span class="sim-value">0.59</span><span class="sim-track"></span></li>
+        <li class="sim-gap"><span class="sim-name">Kubernetes deployments</span><span class="sim-value">0.23</span><span class="sim-track"></span></li>
+        <li class="sim-gap"><span class="sim-name">Kafka event streaming</span><span class="sim-value">0.18</span><span class="sim-track"></span></li>
+      </ul>
+      <p class="sim-note">The vertical line is the cut-off, 0.55. Measured with the open multilingual MiniLM model that a local install uses.{% if hosted_embeddings %} This site uses Gemini embeddings, which have their own cut-off.{% endif %}</p>
+    </figure>
+  </div>
+</section>
+
+<section class="built" id="built" aria-labelledby="built-title">
+  <div class="container">
+    <div class="built-head">
+      <h2 id="built-title">How it is built</h2>
+      <p>One FastAPI application with clear layers. Slow work goes to a queue, so the API can answer without waiting for a language model.</p>
+      <p class="built-links"><a href="https://github.com/yigitcangirgin/ilanuyum">Read the source</a> <a href="/docs">Open the API docs</a></p>
+    </div>
+    <div class="flow">
+      <h3 id="flow-request">Every request</h3>
+      <ol aria-labelledby="flow-request">
+        <li><strong>Browser</strong><span>Plain JavaScript modules, no build step</span></li>
+        <li><strong>Routers</strong><span>HTTP only: input checks and status codes</span></li>
+        <li><strong>Services</strong><span>Rules, ownership checks and transactions</span></li>
+        <li><strong>PostgreSQL</strong><span>Records, plus embeddings in pgvector</span></li>
+      </ol>
+      <h3 id="flow-job">Slow work</h3>
+      <ol aria-labelledby="flow-job">
+        <li><strong>Queue</strong><span>RabbitMQ takes the job, the API answers</span></li>
+        <li><strong>Worker</strong><span>Celery, with retries when a provider fails</span></li>
+        <li><strong>Models</strong><span>Embeddings, and the optional AI analysis</span></li>
+        <li><strong>PostgreSQL</strong><span>The page picks up the result from here</span></li>
+      </ol>
+      {% if not has_worker %}
+      <p class="flow-note">This instance has no separate worker, so background jobs run inside the web process and those requests take longer. The Docker Compose setup runs every part shown here.</p>
+      {% endif %}
+    </div>
+    <div class="decisions">
+      <div>
+        <h3>Why not microservices?</h3>
+        <p>There is one database and one developer. Splitting it up would add network calls and deployments without solving a problem. A test fails if the layers start to mix.</p>
+      </div>
+      <div>
+        <h3>Why does a wrong ID answer 404?</h3>
+        <p>Asking for another user’s record gives the same answer as asking for one that does not exist. A 403 would confirm that it is there.</p>
+      </div>
+      <div>
+        <h3>How is it checked?</h3>
+        <p>pytest, ruff and a Docker Compose smoke test run in GitHub Actions. Tests replace the language model with a fake, so they need no network or API key.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="container questions" aria-labelledby="questions-title">
+  <h2 id="questions-title">Questions</h2>
+  <div>
+    <details>
+      <summary>Where does my CV go?</summary>
+      <p>The PDF is read once and only its text is stored, split into lines. {% if hosted_embeddings %}On this site those lines are sent to Google’s Gemini API to be turned into vectors.{% else %}On this install the lines are turned into vectors on the server itself.{% endif %} The AI analysis sends the CV text and the posting to a language model provider, but only when you start one. Deleting the CV deletes the stored text and its vectors. Finished analyses keep the lines they quoted.</p>
+    </details>
+    <details>
+      <summary>Why does it say “Not found” when I do have the skill?</summary>
+      <p>No line in your CV was close enough to that requirement, or the line asks for more years of experience than your CV states. Often the skill is described in very different words. It can also simply be wrong: the score compares sentences, it does not judge you.</p>
+    </details>
+    <details>
+      <summary>How is the AI analysis different from the match score?</summary>
+      <p>The match score is a calculation: the same CV and posting give the same result. The AI analysis asks a language model for its opinion, with matched and missing skills and suggested edits. Its score can differ from the match score and between runs.</p>
+    </details>
+    <details>
+      <summary>Which files work?</summary>
+      <p>PDFs up to 2 MB that contain real text. A scanned CV is an image, so there is no text to read.</p>
+    </details>
+    <details>
+      <summary>Who made this?</summary>
+      <p>Yiğit Can Girgin, as a portfolio project. The full source is on <a href="https://github.com/yigitcangirgin/ilanuyum">GitHub</a>.</p>
+    </details>
+  </div>
+</section>
+
+<section class="container account" aria-label="Account">
+  <div class="auth-panel">
     <h2 id="register-title">Create an account</h2>
     <form id="register-form" novalidate>
       <div class="field">
@@ -16,15 +188,14 @@
       </div>
       <div class="field">
         <label for="reg-password">Password</label>
-        <input id="reg-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
-        <small class="hint">At least 8 characters.</small>
+        <input id="reg-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" aria-describedby="reg-hint" required>
+        <small class="hint" id="reg-hint">At least 8 characters.</small>
       </div>
       <p class="form-error" id="register-error" role="alert" hidden></p>
-      <button class="btn btn-primary" type="submit">Register</button>
+      <button class="btn btn-primary" type="submit">Create account</button>
     </form>
-  </section>
-
-  <section class="card" aria-labelledby="login-title">
+  </div>
+  <div class="auth-panel">
     <h2 id="login-title">Log in</h2>
     <form id="login-form" novalidate>
       <div class="field">
@@ -38,6 +209,9 @@
       <p class="form-error" id="login-error" role="alert" hidden></p>
       <button class="btn btn-primary" type="submit">Log in</button>
     </form>
-  </section>
-</div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', path='js/landing.js') }}"></script>
 {% endblock %}

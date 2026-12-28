@@ -2,45 +2,50 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from app.deps import CurrentUser, DbSession
 from app.models import User
 from app.schemas import Token, UserCreate, UserRead
-from app.security import create_access_token, hash_password, verify_password
+from app.services import accounts
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=UserRead,
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"description": "Email already registered"}},
+)
 def register(payload: UserCreate, db: DbSession) -> User:
-    email = payload.email.strip().lower()
-    if db.scalars(select(User).where(User.email == email)).first() is not None:
-        raise HTTPException(status_code=409, detail="Email already registered")
-    user = User(email=email, hashed_password=hash_password(payload.password))
-    db.add(user)
-    try:
-        db.commit()
-    except IntegrityError:
-        # Aynı anda gelen iki istek yarışırsa unique kısıtı yakalar.
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Email already registered") from None
-    db.refresh(user)
-    return user
+    return accounts.register(db, payload.email, payload.password)
 
 
-@router.post("/login", response_model=Token)
+@router.post(
+    "/login", response_model=Token, responses={401: {"description": "Wrong email or password"}}
+)
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession) -> Token:
-    email = form.username.strip().lower()
-    user = db.scalars(select(User).where(User.email == email)).first()
-    if user is None or not verify_password(form.password, user.hashed_password):
-        raise HTTPException(status_code=401, detail="Incorrect email or password")
-    return Token(access_token=create_access_token(str(user.id)))
+    return Token(access_token=accounts.login(db, form.username, form.password))
 
 
-@router.get("/me", response_model=UserRead)
+@router.post(
+    "/demo",
+    response_model=Token,
+    responses={
+        404: {"description": "The demo is switched off on this instance"},
+        429: {"description": "Too many demo sessions, see Retry-After"},
+    },
+)
+def demo(db: DbSession) -> Token:
+    return Token(access_token=accounts.start_demo(db))
+
+
+@router.get(
+    "/me",
+    response_model=UserRead,
+    responses={401: {"description": "Missing, invalid or expired token"}},
+)
 def me(current_user: CurrentUser) -> User:
     return current_user

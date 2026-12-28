@@ -1,10 +1,16 @@
-# İlanUyum
+# Linefit
 
 ![CI](https://github.com/yigitcangirgin/ilanuyum/actions/workflows/ci.yml/badge.svg)
 
-A job application tracker: a clean REST API (FastAPI) with a small, dependency-free web UI.
+A job application tracker that shows which requirements of a posting your CV covers, line by line:
+a clean REST API (FastAPI) with a small, dependency-free web UI. Formerly called İlanUyum.
 
-![Dashboard](docs/dashboard.PNG)
+**Live demo:** <https://ilanuyum.onrender.com>. Click "Try the demo" to get your own sandbox
+with five sample postings and a sample CV, no sign-up needed. It runs on a free instance that
+sleeps when idle, so the first request can take about a minute.
+
+![Landing page](docs/landing.png)
+![Best matches](docs/dashboard.PNG)
 ![API docs](docs/api-docs.PNG)
 
 ## Features
@@ -18,6 +24,7 @@ A job application tracker: a clean REST API (FastAPI) with a small, dependency-f
 - Skills, experience and seniority extracted from job descriptions, with a "most requested skills" view
 - Redis cache for statistics and a per-user hourly limit on match analyses
 - Strict per-user isolation: you can never see or touch another user's data
+- One-click demo: every visitor gets a throwaway user with sample data, deleted after 24 hours
 - Vanilla JS dashboard (no frameworks, no CDNs), light and dark mode, responsive
 - Alembic migrations, Docker Compose (API, worker, PostgreSQL, RabbitMQ, Redis), GitHub Actions CI with a Compose smoke test
 
@@ -44,7 +51,7 @@ $env:TASK_ALWAYS_EAGER="true"; uv run uvicorn app.main:app --reload
 ```
 
 `TASK_ALWAYS_EAGER=true` runs the background jobs inside the request, so you need neither Docker
-nor RabbitMQ; use it for local development only. The first CV upload downloads the embedding
+nor RabbitMQ. The first CV upload downloads the embedding
 model (~220 MB) once.
 
 Then open <http://127.0.0.1:8000/docs> for the interactive API docs and
@@ -66,6 +73,56 @@ with `LLM_PROVIDER=openai`) to enable match analysis; everything else works with
 
 `scripts/smoke.sh` brings the stack up, adds a job posting and checks that the worker
 extracted its skills. CI runs it after the unit tests.
+
+## Deployment (free tier)
+
+The app runs on [Vercel](https://vercel.com)'s free Hobby plan as one Python function, with a
+free [Neon](https://neon.tech) PostgreSQL database (pgvector) and the free Gemini API for both
+the LLM and the embeddings. When the free Gemini quota runs out, the analysis fails with a clear
+message.
+
+A function has no worker, no Redis and no room for a local model, so the hosted setup differs
+from Docker Compose:
+
+- **Embeddings come from the Gemini API** (`EMBEDDING_PROVIDER=gemini`, `gemini-embedding-001`
+  cut to 384 dimensions). The vector size is the same, so the schema does not change. Gemini
+  vectors sit closer together, so the coverage threshold is 0.835 instead of 0.55; it was
+  measured on real postings. `fastembed` is an optional dependency and is not installed.
+- **Jobs run inside the request** (`TASK_ALWAYS_EAGER=true`); there is no Celery worker.
+- **Rate limits are counted in PostgreSQL** (`RATE_LIMIT_STORE=database`). One
+  `INSERT ... ON CONFLICT DO UPDATE` adds to the counter, so parallel function instances cannot
+  lose a count. Statistics are not cached in this mode.
+- **The production build** checks the settings, applies the migrations and deletes expired demo
+  users (`deploy/vercel/build.py`). Preview builds never touch the database schema.
+- **Limits keep the free quota safe:** at most 50 match analyses a day across all users
+  (`MATCH_DAILY_LIMIT`) and 30 new demo sessions an hour (`DEMO_HOURLY_LIMIT`).
+
+To deploy your own copy, import the repository in Vercel and paste
+`deploy/vercel/env.example` into its environment variables:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Neon connection string, pasted as is (`postgresql://...` is accepted) |
+| `SECRET_KEY` | A long random string, e.g. `openssl rand -hex 32` |
+| `OPENAI_API_KEY` | Gemini API key from Google AI Studio |
+| `LLM_MODEL` | A Gemini Flash model name |
+
+`render.yaml` and `deploy/render/` still build the same app as a single container for Render.
+Setting `MOVED_TO` on an old deployment redirects its links to the new address.
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LLM_BASE_URL` | unset | Base URL for any OpenAI-compatible API (used with `LLM_PROVIDER=openai`) |
+| `LLM_JSON_MODE` | `true` | Send `response_format: json_object`; turn off for providers that reject it |
+| `EMBEDDING_PROVIDER` | `local` | `local` (fastembed) or `gemini` |
+| `GEMINI_API_KEY` | unset | Key for Gemini embeddings; falls back to `OPENAI_API_KEY` |
+| `MATCH_DAILY_LIMIT` | `0` | Match analyses per day across all users; `0` turns it off |
+| `RATE_LIMIT_STORE` | `redis` | Where rate limits are counted: `redis` or `database` |
+| `MOVED_TO` | unset | Redirect every page except `/health` to this address |
+| `DEMO_ENABLED` | `false` | Show the "Try the demo" button and enable `POST /auth/demo` |
+| `DEMO_HOURLY_LIMIT` | `30` | New demo sessions per hour across all visitors |
 
 ## Architecture
 
@@ -89,6 +146,20 @@ provider errors are retried with backoff without the user waiting, and a worker 
 the message back on the queue (`acks_late`). Skill extraction also goes through the queue,
 but it is cheap, so if RabbitMQ is down it simply runs inside the request.
 
+**Why one application and not microservices?** There is one database, one developer and free
+hosting, so splitting it up would add network calls and deployments without solving a
+problem. It is a layered modular monolith; only slow work runs in a separate worker process.
+
+| Layer | Job | Must not |
+|-------|-----|----------|
+| `routers/` | HTTP: input, status codes, response models | run queries or publish jobs |
+| `services/` | rules, transactions, ownership checks | know about FastAPI |
+| `tasks.py` | background jobs run by the worker | import routers or services |
+| `ranking.py`, `matching.py`, `chunking.py` | scoring, prompts and text splitting | import the layers above |
+
+Services raise the errors in `errors.py`, and one handler in `main.py` turns them into HTTP
+responses. `tests/test_architecture.py` fails if a layer imports something it should not.
+
 ## API
 
 | Method | Path | Auth | Description |
@@ -96,6 +167,7 @@ but it is cheap, so if RabbitMQ is down it simply runs inside the request.
 | GET | `/health` | no | Health check (runs `SELECT 1`) |
 | POST | `/auth/register` | no | Create an account (409 if the email exists) |
 | POST | `/auth/login` | no | OAuth2 form login, returns a bearer token |
+| POST | `/auth/demo` | no | Create a demo user with sample data and return its token (404 when off) |
 | GET | `/auth/me` | yes | Current user |
 | GET | `/applications` | yes | List; `status`, `skip`, `limit` query params |
 | GET | `/applications/stats` | yes | Totals and counts per status |
@@ -152,7 +224,8 @@ How it works:
 - **Privacy.** The CV text is kept only until the worker finishes, then deleted; it is never
   returned by the API.
 - **Rate limit.** Each user can request 10 analyses per hour (`MATCH_RATE_LIMIT_PER_HOUR`); the
-  next request gets `429` with a `Retry-After` header. The counter lives in Redis.
+  next request gets `429` with a `Retry-After` header. The counter lives in Redis, or in
+  PostgreSQL on a host without Redis.
 - **Cache.** `/applications/stats` and `/applications/skills/stats` are cached in Redis per user
   and cleared on every write. If Redis is down the API reads from the database and the rate
   limit is skipped, so nothing returns 500.
@@ -167,15 +240,26 @@ How it works:
 paid service:
 
 1. **Chunking.** The CV and each job description are split into short sentences and lines
-   (15 to 500 characters), and duplicates are dropped.
+   (15 to 500 characters). Duplicates and section headings such as `TECHNICAL SKILLS` or
+   `What you will bring:` are dropped.
 2. **Local embeddings.** A worker turns every chunk into a 384-dimension vector with a
    multilingual sentence model (`paraphrase-multilingual-MiniLM-L12-v2`, run on CPU through
    fastembed). The model is downloaded once (~220 MB) and cached; in Docker it lives in the
    `models` volume.
-3. **Coverage score.** Each posting requirement is compared with every CV chunk by cosine
-   similarity. A requirement counts as covered when its best CV chunk scores at least 0.55. The
-   score is the percentage of covered requirements, and the best requirement and CV sentence
-   pairs are returned as evidence.
+3. **Coverage score.** Lines that describe the job or the company rather than the candidate
+   ("You work with...", "You will build...", "We offer...") are not counted as requirements.
+   Each remaining requirement is compared with every CV chunk by cosine similarity, and it
+   counts as covered when:
+   - its best CV chunk scores at least 0.55, **or**
+   - the CV names the skills it asks for, found with the same rules as the skill extractor
+     (any of them for "Java, C# or Python", all of them otherwise) ; a line of more
+     than 10 words must also score at least 0.45, so a passing "REST" in an unrelated line does
+     not count,
+   - **and**, if it asks for N years of experience, the CV states at least N years (a degree
+     with dates does not count).
+
+   The score is the percentage of covered requirements, and the requirement and CV sentence
+   pairs are returned as evidence, covered ones first.
 
 The same CV chunks are passed to the LLM analysis as cited evidence, so `POST
 /applications/{id}/match` can be called without `cv_text` and uses the uploaded CV.
@@ -200,6 +284,7 @@ app/
   schemas.py         Pydantic schemas
   security.py        password hashing, JWT
   deps.py            auth dependencies
+  errors.py          errors raised by services, mapped to HTTP in main.py
   llm.py             Anthropic / OpenAI clients over httpx
   matching.py        CV <-> job posting prompt, parsing and validation
   match_status.py    analysis status transitions
@@ -207,17 +292,25 @@ app/
   tasks.py           background jobs
   skills.py          rule-based skill, experience and seniority extraction
   chunking.py        splits CVs and postings into sentences
-  embeddings.py      local embedding model
+  embeddings.py      local embedding model, or Gemini embeddings when hosted
   ranking.py         requirement coverage score
   cv_text.py         PDF to text
   types.py           custom column types
-  cache.py           Redis cache and rate limit
+  cache.py           cache and rate limits
+  counters.py        rate-limit counters in the database, for hosts without Redis
+  demo.py            per-visitor demo sandbox
+  startup.py         start-up maintenance
   routers/           health, auth, applications, me, pages
+  services/          accounts, applications, analyses, cvs, matches
   templates/         Jinja2 pages
-  static/            CSS and JS
+  static/            CSS, JS modules (no build step) and self-hosted fonts (SIL OFL)
 alembic/             migrations
 tests/               pytest suite
 scripts/smoke.sh     Docker Compose smoke test
+deploy/vercel/       build step and settings for Vercel
+deploy/render/       single-container image for Render
+vercel.json          Vercel function settings
+render.yaml          Render Blueprint
 docs/                screenshots
 ```
 
@@ -227,7 +320,21 @@ docs/                screenshots
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
+
+# browser tests
+uv run playwright install chromium
+uv run pytest -m e2e
 ```
+
+| Tool | What it checks |
+|------|----------------|
+| pytest | rules, endpoints, ranking and migrations; needs no network or API key |
+| [Schemathesis](https://github.com/schemathesis/schemathesis) | sends generated requests to every endpoint in the OpenAPI schema and fails on a crash or an undocumented answer |
+| [Playwright](https://github.com/microsoft/playwright) | the main user journeys in Chromium, Firefox and WebKit, from sign-up to AI analysis, with fake AI services |
+| [axe-core](https://github.com/dequelabs/axe-core) | accessibility of every page, in the light and dark theme |
+
+Schemathesis found that a very large record ID and broken Unicode both ended in a `500`. They are
+now rejected with a `422`, and `tests/test_api_contract.py` keeps it that way.
 
 ## Design decisions
 
@@ -247,7 +354,7 @@ See [ROADMAP.md](ROADMAP.md).
 
 ## What I learned
 
-I built İlanUyum to practice backend development with FastAPI beyond tutorial-level
+I built Linefit to practice backend development with FastAPI beyond tutorial-level
 examples. These are the main things I took away:
 
 - **Layered structure.** I keep the database models (`models.py`) and the API schemas
