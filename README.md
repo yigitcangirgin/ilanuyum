@@ -242,13 +242,16 @@ paid service:
 
 1. **Chunking.** The CV and each job description are split into short sentences and lines
    (15 to 500 characters). Duplicates and section headings such as `TECHNICAL SKILLS` or
-   `What you will bring:` are dropped.
+   `What you will bring:` are dropped, and a sentence that a PDF wrapped over several lines is
+   joined again.
 2. **Local embeddings.** A worker turns every chunk into a 384-dimension vector with a
    multilingual sentence model (`paraphrase-multilingual-MiniLM-L12-v2`, run on CPU through
    fastembed). The model is downloaded once (~220 MB) and cached; in Docker it lives in the
    `models` volume.
 3. **Coverage score.** Lines that describe the job or the company rather than the candidate
-   ("You work with...", "You will build...", "We offer...") are not counted as requirements.
+   ("You work with...", "You will build...", "We offer...", "Join the team behind our...") are
+   not counted as requirements, and neither are lines that ask for nothing ("0-2 years of
+   experience").
    Each remaining requirement is compared with every CV chunk by cosine similarity, and it
    counts as covered when:
    - its best CV chunk scores at least 0.55, **or**
