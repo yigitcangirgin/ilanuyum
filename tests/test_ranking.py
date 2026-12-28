@@ -142,6 +142,22 @@ def test_a_named_skill_covers_a_short_line_whatever_its_similarity():
     assert coverage([("Kafka event streaming", FAR)], cv).covered == 0
 
 
+def test_a_similar_line_is_a_gap_when_the_cv_lacks_its_skills():
+    cv = [("Python, SQL, FastAPI, Django, PostgreSQL, pytest, Docker", NEAR)]
+    assert coverage([("Spring Boot and Hibernate", NEAR)], cv).covered == 0
+    assert coverage([("Kubernetes deployments", NEAR)], cv).covered == 0
+    # One of the skills is there, so the similarity decides.
+    assert coverage([("Docker and Kubernetes", NEAR)], cv).covered == 1
+    # No known skill is named, so the similarity decides.
+    assert coverage([("Clean, tested code", NEAR)], cv).covered == 1
+
+
+def test_a_related_skill_keeps_a_similar_line_covered():
+    cv = [("Designed PostgreSQL schemas", NEAR)]
+    assert coverage([("Good knowledge of SQL", NEAR)], cv).covered == 1
+    assert coverage([("Good knowledge of SQL", FAR)], cv).covered == 0
+
+
 def test_thresholds_follow_the_embedding_provider(monkeypatch):
     from app.config import settings
     from app.ranking import GEMINI_COVER_THRESHOLD, cover_threshold, skill_min_similarity

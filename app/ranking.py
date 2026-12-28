@@ -18,6 +18,15 @@ SHORT_LINE_WORDS = 10
 # A longer line may mention a skill in passing, so it must also be somewhat close to the CV.
 SKILL_MIN_SIMILARITY = 0.45
 GEMINI_SKILL_MIN_SIMILARITY = 0.80
+# A CV that names one of these shows the skill without spelling it out.
+SHOWN_BY: dict[str, tuple[str, ...]] = {
+    "SQL": ("PostgreSQL", "MSSQL"),
+    "JavaScript": ("TypeScript", "React", "Node.js"),
+    "Python": ("Django", "FastAPI", "Flask"),
+    "Java": ("Spring",),
+    "C#": (".NET",),
+    ".NET": ("C#",),
+}
 
 _I = re.IGNORECASE
 # Lines that describe the job, the team or the company rather than what the candidate needs.
@@ -92,6 +101,13 @@ def _skill_match(requirement: str, cv_skills: dict[str, list[int]]) -> list[int]
     return sorted({i for name in found for i in cv_skills[name]})
 
 
+def _lacks_named_skills(requirement: str, cv_skills: dict[str, list[int]]) -> bool:
+    """True when the requirement names skills and the CV shows none of them."""
+    named = extract(requirement).skills
+    shown = [s for name in named for s in (name, *SHOWN_BY.get(name, ())) if s in cv_skills]
+    return bool(named) and not shown
+
+
 def coverage(
     requirements: list[tuple[str, list[float]]],
     cv: list[tuple[str, list[float]]],
@@ -103,6 +119,7 @@ def coverage(
     A requirement is covered when a CV chunk is semantically close to it or when the CV
     names the skills it asks for (any of them for "X or Y", all of them otherwise). A line
     of more than SHORT_LINE_WORDS must also be somewhat close to the CV (skill_floor). A
+    shorter line whose skills are all missing from the CV is a gap, however close it is. A
     requirement that asks for N years of experience also needs the CV to state N years.
     """
     requirements = [r for r in requirements if is_requirement(r[0])]
@@ -128,6 +145,8 @@ def coverage(
         if hits is not None and (is_short or sims[i, best] >= skill_floor):
             covered = True
             best = max(hits, key=lambda j: sims[i, j])
+        elif is_short and _lacks_named_skills(text, cv_skills):
+            covered = False
         if (years := extract(text).experience_years) is not None and cv_years < years:
             covered = False
         evidence.append(Evidence(text, cv[best][0], float(sims[i, best]), covered))
