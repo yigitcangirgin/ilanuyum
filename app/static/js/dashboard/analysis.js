@@ -69,8 +69,6 @@ async function onMatch(e) {
   e.preventDefault();
   const err = $("match-error");
   showError(err, "");
-  $("match-result").hidden = true;
-  $("match-placeholder").hidden = true;
   const applicationId = $("m-application").value;
   if (!applicationId) {
     showError(err, "Add an application first.");
@@ -84,10 +82,13 @@ async function onMatch(e) {
       `/applications/${applicationId}/match`,
       jsonOptions("POST", cvText ? { cv_text: cvText } : {}),
     );
+    $("match-result").hidden = true;
+    $("match-placeholder").hidden = true;
     showMatchStatus(match.status);
     await pollMatch(applicationId, match.id);
   } catch (ex) {
     $("match-status").hidden = true;
+    $("match-placeholder").hidden = !$("match-result").hidden;
     showError(err, ex.message);
   } finally {
     button.disabled = false;

@@ -115,3 +115,10 @@ def test_static_caching(client: TestClient) -> None:
     font = client.get("/static/fonts/instrument-sans-latin.woff2")
     assert "immutable" in font.headers["cache-control"]
     assert client.get("/static/css/style.css").headers["cache-control"] == "no-cache"
+
+
+def test_unknown_address_shows_a_page_to_visitors(client: TestClient) -> None:
+    page = client.get("/nothing-here", headers={"Accept": "text/html"})
+    assert page.status_code == 404
+    assert 'href="/"' in page.text
+    assert client.get("/nothing-here").json() == {"detail": "Not Found"}

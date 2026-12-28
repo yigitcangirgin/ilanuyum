@@ -19,6 +19,11 @@ const onScreen = new IntersectionObserver(
   { rootMargin: "0px 0px -12% 0px" },
 );
 
+// Paper shows everything at once.
+window.addEventListener("beforeprint", () => {
+  for (const node of document.querySelectorAll(".waiting")) node.classList.remove("waiting");
+});
+
 // Holds a chart at its starting state until it is first seen, then lets it draw in.
 export function reveal(node, play) {
   if (!canMove()) return;

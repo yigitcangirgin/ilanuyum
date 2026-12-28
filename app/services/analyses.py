@@ -1,5 +1,7 @@
 """LLM match analyses: start one, read its status, list earlier ones."""
 
+import logging
+
 from kombu.exceptions import OperationalError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +16,8 @@ from app.schemas import CV_TEXT_MAX, MatchRequest
 from app.services.applications import get_owned, queue_posting_jobs
 from app.services.cvs import current_cv
 from app.tasks import run_match_analysis
+
+log = logging.getLogger(__name__)
 
 DAY = 86400
 
@@ -42,7 +46,10 @@ def start(db: Session, user: User, application_id: int, payload: MatchRequest) -
     """Validate the request, store a pending analysis and put it on the queue."""
     application = get_owned(db, user, application_id)
     if not llm_is_configured():
-        raise Unavailable("Match analysis is not configured: set the API key for LLM_PROVIDER")
+        log.warning("AI analysis requested, but the API key for LLM_PROVIDER is not set")
+        raise Unavailable(
+            "AI analysis is switched off on this server. The match scores work without it."
+        )
     if not (payload.job_description or application.job_description or "").strip():
         raise InvalidInput("Add a job_description to the application or send one in the request")
     cv_text = _cv_text(db, user, payload)

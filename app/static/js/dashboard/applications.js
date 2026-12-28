@@ -5,15 +5,32 @@ import { $, el, showError, tagList } from "../dom.js";
 import { countTo, reveal, setShare } from "../motion.js";
 import { wait } from "../polling.js";
 import { fillMatchOptions } from "./analysis.js";
+import { confirmDelete, hideNotice, notify } from "./feedback.js";
 
 const STATUSES = ["applied", "interview", "offer", "rejected"];
 const TOP_SKILLS = 8;
+const TIP_NAMES = 5;
+const TIP_CHARS = 30;
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 // Every saved application, whatever the filter shows; the skill chart names them.
 let saved = [];
 
 // Reloads every view that depends on the applications; set by initApplications.
 let refresh = async () => {};
+
+// The application open in the dialog, or null while a new one is added.
+let editing = null;
+let saving = false;
+let listId = 0;
+
+const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+// Rows are rebuilt on every load; this puts the focus back where the visitor was working.
+function focusRow(id, selector) {
+  const target = document.querySelector(`#app-rows tr[data-id="${id}"] ${selector}`);
+  (target ?? $("status-filter")).focus();
+}
 
 function skillsCell(app) {
   const td = el("td");
@@ -31,7 +48,7 @@ function statusSelect(app) {
   const select = el("select", `status-select status-${app.status}`);
   select.setAttribute("aria-label", `Status for ${app.company}`);
   for (const s of STATUSES) {
-    const opt = el("option", "", s.charAt(0).toUpperCase() + s.slice(1));
+    const opt = el("option", "", capital(s));
     opt.value = s;
     opt.selected = s === app.status;
     select.appendChild(opt);
@@ -39,10 +56,12 @@ function statusSelect(app) {
   select.addEventListener("change", async () => {
     try {
       await request(`/applications/${app.id}`, jsonOptions("PATCH", { status: select.value }));
+      hideNotice();
       await refresh();
+      focusRow(app.id, "select");
     } catch (ex) {
-      await refresh();
-      showError($("list-error"), ex.message);
+      select.value = app.status;
+      notify(`The status of ${app.company} was not changed. ${ex.message}`, { error: true });
     }
   });
   return select;
@@ -58,33 +77,57 @@ function companyCell(app) {
   }
   td.appendChild(company);
   td.appendChild(el("div", "app-position", app.position));
+  const level = [
+    app.seniority && capital(app.seniority),
+    app.experience_years && `${app.experience_years}+ years`,
+  ].filter(Boolean);
+  if (level.length) td.appendChild(el("div", "app-level", level.join(", ")));
   if (app.notes) td.appendChild(el("div", "app-notes", app.notes));
   return td;
 }
 
+function iconButton(kind, label, onClick) {
+  const button = el("button", `icon-btn icon-${kind}`);
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.title = capital(kind);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+async function onDelete(app) {
+  const sure = await confirmDelete(
+    `Delete ${app.company}?`,
+    "The application, its notes and its AI analyses are removed. This cannot be undone.",
+  );
+  if (!sure) return;
+  const row = document.querySelector(`#app-rows tr[data-id="${app.id}"]`);
+  const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+  try {
+    await request(`/applications/${app.id}`, { method: "DELETE" });
+    await refresh();
+    notify(`${app.company} was deleted.`);
+    focusRow(neighbour?.dataset.id, ".icon-delete");
+  } catch (ex) {
+    notify(`${app.company} was not deleted. ${ex.message}`, { error: true });
+  }
+}
+
 function renderRow(app) {
   const tr = el("tr");
+  tr.dataset.id = app.id;
   tr.appendChild(companyCell(app));
   tr.appendChild(skillsCell(app));
-  tr.appendChild(el("td", "date", app.applied_at));
+  tr.appendChild(el("td", "date", DATE.format(new Date(app.applied_at))));
   const statusCell = el("td");
   statusCell.appendChild(statusSelect(app));
   tr.appendChild(statusCell);
-
-  const actions = el("td");
-  const del = el("button", "btn btn-danger", "Delete");
-  del.type = "button";
-  del.setAttribute("aria-label", `Delete ${app.company} - ${app.position}`);
-  del.addEventListener("click", async () => {
-    if (!window.confirm(`Delete application at ${app.company}?`)) return;
-    try {
-      await request(`/applications/${app.id}`, { method: "DELETE" });
-      await refresh();
-    } catch (ex) {
-      showError($("list-error"), ex.message);
-    }
-  });
-  actions.appendChild(del);
+  const actions = el("td", "actions");
+  const name = `${app.company} - ${app.position}`;
+  actions.append(
+    iconButton("edit", `Edit ${name}`, () => openDialog(app)),
+    iconButton("delete", `Delete ${name}`, () => onDelete(app)),
+  );
   tr.appendChild(actions);
   return tr;
 }
@@ -116,14 +159,17 @@ function skillRow(skill) {
   row.appendChild(track);
   row.appendChild(el("span", "sr-only bar-state"));
   const tip = el("span", "tip");
+  tip.id = `tip-${skill.replace(/\W/g, (c) => c.charCodeAt(0))}`;
+  row.setAttribute("aria-describedby", tip.id);
   const fill = () => {
-    const companies = saved.filter((app) => app.skills?.includes(skill)).map((app) => app.company);
-    tip.textContent = `Asked for by ${companies.join(", ")}`;
+    li.classList.remove("tip-off");
+    const names = saved.filter((app) => app.skills?.includes(skill)).map((app) => app.company.length > TIP_CHARS ? `${app.company.slice(0, TIP_CHARS)}…` : app.company);
+    const more = names.length - TIP_NAMES;
+    tip.textContent = `Asked for by ${names.slice(0, TIP_NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
   };
   row.addEventListener("pointerenter", fill);
   row.addEventListener("focus", fill);
-  row.appendChild(tip);
-  li.appendChild(row);
+  li.append(row, tip);
   return li;
 }
 
@@ -165,16 +211,22 @@ async function loadSkillStats() {
 }
 
 async function loadList() {
+  listId += 1;
+  const id = listId;
   const filter = $("status-filter").value;
   const query = filter ? `?status=${encodeURIComponent(filter)}` : "";
   const [items, all] = await Promise.all([
     request(`/applications${query}`),
     filter ? request("/applications") : null,
   ]);
-  const body = $("app-rows");
-  body.replaceChildren(...items.map(renderRow));
-  $("empty-msg").hidden = items.length > 0;
+  // A slower answer to an earlier filter must not replace this one.
+  if (id !== listId) return;
+  $("app-rows").replaceChildren(...items.map(renderRow));
   saved = all || items;
+  $("list-count").textContent = filter ? `${items.length} of ${saved.length}` : `${saved.length} in total`;
+  document.querySelector(".app-table").hidden = items.length === 0;
+  $("empty-msg").textContent = saved.length ? "No applications with this status." : "No applications yet. Add the first one to see its skills and score.";
+  $("empty-msg").hidden = items.length > 0;
   fillMatchOptions(saved);
 }
 
@@ -193,7 +245,23 @@ function todayIso() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-async function onAdd(e) {
+export function openDialog(app = null) {
+  editing = app;
+  const form = $("add-form");
+  form.reset();
+  showError($("add-error"), "");
+  $("add-title").textContent = app ? "Edit application" : "Add application";
+  $("add-submit").textContent = app ? "Save changes" : "Add application";
+  $("f-date").value = todayIso();
+  if (app) {
+    for (const input of form.elements) {
+      if (input.name) input.value = app[input.name] ?? "";
+    }
+  }
+  $("add-dialog").showModal();
+}
+
+async function onSave(e) {
   e.preventDefault();
   if (!e.target.reportValidity()) return;
   const err = $("add-error");
@@ -208,24 +276,44 @@ async function onAdd(e) {
     notes: fd.get("notes") || null,
     job_description: fd.get("job_description") || null,
   };
+  const app = editing;
+  const button = $("add-submit");
+  // A second click must not save it twice.
+  saving = button.disabled = $("add-cancel").disabled = true;
   try {
-    await request("/applications", jsonOptions("POST", payload));
-    e.target.reset();
-    $("f-date").value = todayIso();
+    if (app) await request(`/applications/${app.id}`, jsonOptions("PATCH", payload));
+    else await request("/applications", jsonOptions("POST", payload));
     $("add-dialog").close();
     await refresh();
+    notify(
+      `${payload.company} was ${app ? "saved" : "added"}.`,
+      payload.job_description ? { link: { label: "See how it matches", href: "#matches" } } : {},
+    );
+    if (app) focusRow(app.id, ".icon-edit");
     if (payload.job_description) wait().then(refresh);
   } catch (ex) {
     showError(err, ex.message);
+  } finally {
+    saving = button.disabled = $("add-cancel").disabled = false;
+    if ($("add-dialog").open) button.focus();
   }
 }
 
 export function initApplications(onChange) {
   refresh = onChange;
   reveal($("status-chart"));
-  $("f-date").value = todayIso();
-  $("add-open").addEventListener("click", () => $("add-dialog").showModal());
+  $("add-open").addEventListener("click", () => openDialog());
   $("add-cancel").addEventListener("click", () => $("add-dialog").close());
-  $("add-form").addEventListener("submit", onAdd);
+  // Closed while saving, the answer would arrive in whatever dialog is open by then.
+  $("add-dialog").addEventListener("cancel", (e) => saving && e.preventDefault());
+  // A second Escape in a row skips the cancel event, so the key is stopped too.
+  $("add-dialog").addEventListener("keydown", (e) => {
+    if (saving && e.key === "Escape") e.preventDefault();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    for (const li of document.querySelectorAll("#skill-stats li:is(:hover, :focus-within)")) li.classList.add("tip-off");
+  });
+  $("add-form").addEventListener("submit", onSave);
   $("status-filter").addEventListener("change", loadApplications);
 }

@@ -52,3 +52,9 @@ def dashboard(request: Request) -> HTMLResponse:
         {"page": "dashboard", **_deployment()},
         headers=SECURITY_HEADERS,
     )
+
+
+def not_found(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request, "404.html", {"page": "missing"}, status_code=404, headers=SECURITY_HEADERS
+    )
