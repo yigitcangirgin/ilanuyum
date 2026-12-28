@@ -11,6 +11,7 @@ sleeps when idle, so the first request can take about a minute.
 
 ![Landing page](docs/landing.png)
 ![Best matches](docs/dashboard.PNG)
+![Applications: status and requested skills](docs/applications.png)
 ![API docs](docs/api-docs.PNG)
 
 ## Features
@@ -171,7 +172,7 @@ responses. `tests/test_architecture.py` fails if a layer imports something it sh
 | GET | `/auth/me` | yes | Current user |
 | GET | `/applications` | yes | List; `status`, `skip`, `limit` query params |
 | GET | `/applications/stats` | yes | Totals and counts per status |
-| GET | `/applications/skills/stats` | yes | Most requested skills across your job postings |
+| GET | `/applications/skills/stats` | yes | Most requested skills across your job postings, and whether your CV shows them |
 | POST | `/applications` | yes | Create (201) |
 | GET | `/applications/{id}` | yes | Read one (404 if missing or not yours) |
 | PUT | `/applications/{id}` | yes | Replace |
