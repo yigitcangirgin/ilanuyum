@@ -7,7 +7,7 @@ import numpy as np
 
 from app.chunking import is_heading
 from app.config import settings
-from app.skills import SKILL_PATTERNS, extract
+from app.skills import SKILL_PATTERNS, extract, shown_skills
 
 COVER_THRESHOLD = 0.55
 # Gemini vectors sit closer together (unrelated text ~0.80, matches ~0.84-0.90),
@@ -18,15 +18,6 @@ SHORT_LINE_WORDS = 10
 # A longer line may mention a skill in passing, so it must also be somewhat close to the CV.
 SKILL_MIN_SIMILARITY = 0.45
 GEMINI_SKILL_MIN_SIMILARITY = 0.80
-# A CV that names one of these shows the skill without spelling it out.
-SHOWN_BY: dict[str, tuple[str, ...]] = {
-    "SQL": ("PostgreSQL", "MSSQL"),
-    "JavaScript": ("TypeScript", "React", "Node.js"),
-    "Python": ("Django", "FastAPI", "Flask"),
-    "Java": ("Spring",),
-    "C#": (".NET",),
-    ".NET": ("C#",),
-}
 
 _I = re.IGNORECASE
 # Lines that describe the job, the team or the company rather than what the candidate needs.
@@ -101,11 +92,10 @@ def _skill_match(requirement: str, cv_skills: dict[str, list[int]]) -> list[int]
     return sorted({i for name in found for i in cv_skills[name]})
 
 
-def _lacks_named_skills(requirement: str, cv_skills: dict[str, list[int]]) -> bool:
+def _lacks_named_skills(requirement: str, shown: set[str]) -> bool:
     """True when the requirement names skills and the CV shows none of them."""
     named = extract(requirement).skills
-    shown = [s for name in named for s in (name, *SHOWN_BY.get(name, ())) if s in cv_skills]
-    return bool(named) and not shown
+    return bool(named) and shown.isdisjoint(named)
 
 
 def coverage(
@@ -134,7 +124,9 @@ def coverage(
         for name, pattern in SKILL_PATTERNS.items():
             if pattern.search(text):
                 cv_skills.setdefault(name, []).append(i)
-    cv_years = extract("\n".join(text for text, _ in cv)).experience_years or 0
+    cv_text = "\n".join(text for text, _ in cv)
+    cv_years = extract(cv_text).experience_years or 0
+    shown = shown_skills(cv_text)
 
     evidence = []
     for i, (text, _) in enumerate(requirements):
@@ -145,7 +137,7 @@ def coverage(
         if hits is not None and (is_short or sims[i, best] >= skill_floor):
             covered = True
             best = max(hits, key=lambda j: sims[i, j])
-        elif is_short and _lacks_named_skills(text, cv_skills):
+        elif is_short and _lacks_named_skills(text, shown):
             covered = False
         if (years := extract(text).experience_years) is not None and cv_years < years:
             covered = False

@@ -46,6 +46,16 @@ SKILL_PATTERNS: dict[str, re.Pattern[str]] = {
     "pytest": re.compile(r"\bpytest\b", _I),
 }
 
+# A CV that names one of these shows the skill without spelling it out.
+SHOWN_BY: dict[str, tuple[str, ...]] = {
+    "SQL": ("PostgreSQL", "MSSQL"),
+    "JavaScript": ("TypeScript", "React", "Node.js"),
+    "Python": ("Django", "FastAPI", "Flask"),
+    "Java": ("Spring",),
+    "C#": (".NET",),
+    ".NET": ("C#",),
+}
+
 _YEARS = re.compile(
     r"(?<!\d)(\d{1,2})\s*\+?\s*(?:(?:-|–|—|to|ila)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?|yıl)", _I
 )
@@ -97,3 +107,9 @@ def extract(text: str) -> Extraction:
     )
     years = _experience_years(text)
     return Extraction(skills=skills, experience_years=years, seniority=_seniority(text, years))
+
+
+def shown_skills(cv_text: str) -> set[str]:
+    """Skills a CV names, plus the ones they imply."""
+    named = set(extract(cv_text).skills)
+    return named | {skill for skill, by in SHOWN_BY.items() if not named.isdisjoint(by)}

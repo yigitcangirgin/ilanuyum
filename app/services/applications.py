@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.cache import cached_json, get_redis, invalidate_user
 from app.errors import NotFound
-from app.models import Application, ApplicationStatus, Chunk, User
+from app.models import CV, Application, ApplicationStatus, Chunk, User
 from app.schemas import ApplicationCreate, ApplicationUpdate, SkillCount, StatsRead
+from app.skills import shown_skills
 from app.tasks import extract_application_skills, index_application
 
 STATS_TTL = 600
@@ -89,7 +90,13 @@ def skill_stats(db: Session, user: User) -> list[SkillCount]:
         return [{"skill": skill, "count": count} for skill, count in ranked]
 
     cached = cached_json(get_redis(), f"skills:{user.id}", STATS_TTL, compute)
-    return [SkillCount(**item) for item in cached]
+    # Read outside the cache, so a new CV shows at once.
+    cv_text = db.scalar(select(CV.text).where(CV.owner_id == user.id))
+    shown = None if cv_text is None else shown_skills(cv_text)
+    return [
+        SkillCount(**item, in_cv=None if shown is None else item["skill"] in shown)
+        for item in cached
+    ]
 
 
 def create(db: Session, user: User, payload: ApplicationCreate) -> Application:

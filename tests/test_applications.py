@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from fakes import make_pdf
 from fastapi.testclient import TestClient
 from kombu.exceptions import OperationalError
 from sqlalchemy import select
@@ -590,13 +591,30 @@ def test_skill_stats_counts_and_order(
 
     assert response.status_code == 200
     assert response.json() == [
-        {"skill": "PostgreSQL", "count": 2},
-        {"skill": "Python", "count": 2},
-        {"skill": "Docker", "count": 1},
-        {"skill": "FastAPI", "count": 1},
-        {"skill": "Java", "count": 1},
-        {"skill": "Spring", "count": 1},
+        {"skill": "PostgreSQL", "count": 2, "in_cv": None},
+        {"skill": "Python", "count": 2, "in_cv": None},
+        {"skill": "Docker", "count": 1, "in_cv": None},
+        {"skill": "FastAPI", "count": 1, "in_cv": None},
+        {"skill": "Java", "count": 1, "in_cv": None},
+        {"skill": "Spring", "count": 1, "in_cv": None},
     ]
+
+
+def test_skill_stats_tell_what_the_cv_shows(
+    client: TestClient, auth_headers: Headers, make_application: Factory
+) -> None:
+    make_application(auth_headers, job_description="Java, Python and SQL")
+    cv = make_pdf("Django developer who designs PostgreSQL schemas")
+    client.post("/me/cv", files={"file": ("cv.pdf", cv, "application/pdf")}, headers=auth_headers)
+
+    def in_cv() -> dict[str, bool | None]:
+        rows = client.get("/applications/skills/stats", headers=auth_headers).json()
+        return {row["skill"]: row["in_cv"] for row in rows}
+
+    # Django and PostgreSQL imply Python and SQL.
+    assert in_cv() == {"Java": False, "Python": True, "SQL": True}
+    client.delete("/me/cv", headers=auth_headers)
+    assert in_cv() == {"Java": None, "Python": None, "SQL": None}
 
 
 def test_skill_stats_are_per_user(
