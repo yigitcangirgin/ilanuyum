@@ -77,13 +77,15 @@ extracted its skills. CI runs it after the unit tests.
 
 ## Deployment (free tier)
 
-The app runs on [Vercel](https://vercel.com)'s free Hobby plan as one Python function, with a
-free [Neon](https://neon.tech) PostgreSQL database (pgvector) and the free Gemini API for both
-the LLM and the embeddings. When the free Gemini quota runs out, the analysis fails with a clear
-message.
+The live demo runs on [Render](https://render.com)'s free plan as a single container, built from
+`render.yaml` and `deploy/render/`. Redis inside the container handles the cache and the rate
+limits, and jobs run inside the API process. The LLM and the embeddings come from the free Gemini
+API. When its quota runs out, the analysis fails with a clear message.
 
-A function has no worker, no Redis and no room for a local model, so the hosted setup differs
-from Docker Compose:
+The repository is also ready for [Vercel](https://vercel.com)'s free Hobby plan: one Python
+function with a free [Neon](https://neon.tech) PostgreSQL database (pgvector) and the same Gemini
+API. A function has no worker, no Redis and no room for a local model, so this setup differs from
+Docker Compose:
 
 - **Embeddings come from the Gemini API** (`EMBEDDING_PROVIDER=gemini`, `gemini-embedding-001`
   cut to 384 dimensions). The vector size is the same, so the schema does not change. Gemini
@@ -98,7 +100,7 @@ from Docker Compose:
 - **Limits keep the free quota safe:** at most 50 match analyses a day across all users
   (`MATCH_DAILY_LIMIT`) and 30 new demo sessions an hour (`DEMO_HOURLY_LIMIT`).
 
-To deploy your own copy, import the repository in Vercel and paste
+To deploy your own copy to Vercel, import the repository in Vercel and paste
 `deploy/vercel/env.example` into its environment variables:
 
 | Variable | Value |
@@ -108,7 +110,6 @@ To deploy your own copy, import the repository in Vercel and paste
 | `OPENAI_API_KEY` | Gemini API key from Google AI Studio |
 | `LLM_MODEL` | A Gemini Flash model name |
 
-`render.yaml` and `deploy/render/` still build the same app as a single container for Render.
 Setting `MOVED_TO` on an old deployment redirects its links to the new address.
 
 ### Environment variables
